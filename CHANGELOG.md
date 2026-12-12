@@ -1,5 +1,31 @@
 # Changelog
 
+## [v0.3.1](https://github.com/ferdinandobons/pockettitan/releases/tag/v0.3.1) · 2026-12-12 · Pre-release
+
+### Safer expert streaming and clearer memory checks
+
+- Pending SSD reads keep their destination buffers alive, including when a multi-part read fails during submission.
+- Interrupted recycling no longer queues the same buffer twice on retry. Eviction waits for outstanding GPU work and keeps the cache size consistent.
+- Invalid expert frequency profiles are ignored during startup.
+- On larger Apple Silicon Macs, chat and `pockettitan doctor` warn when the full-context GSQ estimate exceeds available memory. Manual budgets now account for expert slot alignment. See the [16 GB Mac guide](https://github.com/ferdinandobons/pockettitan/blob/v0.3.1/docs/MAC_QUICKSTART.md#can-i-use-a-16-gb-apple-silicon-mac).
+
+#### Update
+
+From a clean checkout on main, run the following commands. Existing model files are reused.
+
+```sh
+git pull --ff-only
+sh scripts/install.sh
+```
+
+Open a new Terminal window and run `pockettitan doctor`. For a new installation, follow the [quick start](https://github.com/ferdinandobons/pockettitan/blob/v0.3.1/README.md#quick-start).
+
+#### Validation
+
+On an 8 GB M2 MacBook Air, a two-turn English and Italian check matched all 94 generated tokens and the full score digests against the reference. The second turn reused 92 tokens. The Mac test selection passed 325 tests with three skips. The CUDA backend was not tested. Larger Mac memory plans were tested with simulated configurations.
+
+This patch keeps the default cache policy and model quantization unchanged. Experimental throughput changes are excluded.
+
 ## [v0.3.0](https://github.com/ferdinandobons/pockettitan/releases/tag/v0.3.0) · 2026-12-12 · Pre-release
 
 ### Guided setup on Apple Silicon
