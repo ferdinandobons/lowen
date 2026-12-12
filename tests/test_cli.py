@@ -687,21 +687,71 @@ class Commands(Temp):
     def test_gsq_doctor_text_json_and_disk(self):
         gsq = {"gguf": "example.gguf"}
         model = dict(id="test", gsq=gsq, problems=[], unpacked=None)
-        plan = (dict(engine="mlx", gsq=gsq), dict(ram_gb=1.5), dict(resident_gb=1.9, kv_gb=0.26), None)
+        plan = (dict(engine="mlx", gsq=gsq), dict(ram_gb=1.5, warnings=["Low memory"]), dict(resident_gb=1.9, kv_gb=0.26), None)
         with (mock.patch.object(g, "check_model", return_value=model),
               mock.patch.object(g, "configure", return_value=plan),
               mock.patch.object(cli.ac, "probe_disk", return_value={"gbps": 1.25}) as probe):
             rc, out, _ = self.doctor("-m", "test")
             self.assertEqual(rc, 0)
             self.assertIn("GSQ skeleton", out)
+            self.assertEqual(out.count("Low memory"), 1)
             probe.assert_not_called()
             rc, out, _ = self.doctor("-m", "test", "--disk-test", "--json")
+            self.assertEqual(json.loads(out)["warnings"], ["Low memory"])
             self.assertEqual(json.loads(out)["disk"]["gbps"], 1.25)
             probe.assert_called_once_with("example.gguf", 1 << 20, sample_mb=64)
             probe.side_effect = OSError("read failed")
             rc, out, _ = self.doctor("-m", "test", "--disk-test", "--json")
             self.assertEqual(rc, 1)
             self.assertFalse(json.loads(out)["ok"])
+
+    def test_gsq_memory_pressure(self):
+        cfg = dict(model_type="qwen4_moe", num_hidden_layers=40, full_attention_interval=4,
+                   num_key_value_heads=2, head_dim=256, max_position_embeddings=262144)
+        model = dict(cfg=cfg, gsq={"gguf": "example.gguf"}, id="test", problems=[], unpacked=None)
+        hw = dict(ram=dict(total_gb=16 * 2**30 / 1e9, avail_gb=8))
+        st, plan, _, _ = g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))
+        self.assertEqual(st["cache_gb"], 10.68)
+        self.assertIn("--ram-budget-gb", plan["warnings"][0])
+        for opt in (g.Options(ram_budget_gb=7), g.Options(ram_gb=2)):
+            self.assertEqual(g.configure_gsq(hw, model, opt)[1]["warnings"], [])
+        self.assertIn("reduce --ram-gb", g.configure_gsq(hw, model, g.Options(ram_gb=8))[1]["warnings"][0])
+        warning, = g.configure_gsq(hw, model, g.Options(budget_gb=10, max_ctx=g.AUTO_CTX))[1]["warnings"]
+        self.assertIn("--budget-gb", warning)
+        self.assertNotIn("--ram-budget-gb", warning)
+        over = g.Options(ram_gb=32)
+        capped = g.Options(ram_gb=g.GSQ_SLOT_CAPACITY_GB)
+        self.assertEqual(g.configure_gsq(hw, model, over)[1]["warnings"],
+                         g.configure_gsq(hw, model, capped)[1]["warnings"])
+        large = dict(ram=dict(total_gb=25.77, avail_gb=20))
+        self.assertEqual(g.configure_gsq(large, model, g.Options())[0]["cache_gb"], 12.1)
+        fixed = g.GSQ_SKELETON_GB + g.kv_gb(cfg, 65536, "mlx") + g.ac.RAM_OVERHEAD_GB
+        with self.assertRaisesRegex(g.UserError, r"exceeds --budget-gb 15\.72 GB.*--budget-gb to 15\.73 GB"):
+            g.configure_gsq(large, model, g.Options(max_ctx=65536, ram_gb=32, budget_gb=15.72))
+        with self.assertRaises(g.UserError):
+            g.configure_gsq(large, model, g.Options(max_ctx=65536, ram_gb=32, budget_gb=fixed + 12.2))
+        self.assertTrue(g.configure_gsq(large, model, g.Options(max_ctx=65536, ram_gb=32,
+                                                              budget_gb=fixed + 12.28))[1]["ok"])
+        low = dict(ram=dict(total_gb=17.18, avail_gb=2))
+        warning, = g.configure_gsq(low, model, g.Options(ram_gb=0.5))[1]["warnings"]
+        self.assertNotIn("--ram-gb", warning)
+        same = dict(ram=dict(total_gb=17.18, avail_gb=14.128))
+        self.assertFalse(g.configure_gsq(same, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
+        pf = dict(engine="mlx", status="tested", problems=[], notes=[])
+        with (mock.patch.object(g, "probe_hw", return_value=hw),
+              mock.patch.object(g, "check_platform", return_value=pf),
+              mock.patch.object(g, "check_model", return_value=model),
+              mock.patch.object(g, "load", side_effect=g.UserError("stop before load")),
+              mock.patch.object(g, "ENGINE_LOG", False)):
+            for flags in ([], ["--verbose"], ["--quiet"]):
+                buf = io.StringIO()
+                with contextlib.redirect_stderr(buf), self.assertRaisesRegex(g.UserError, "stop before load"):
+                    cli.prepare(args("-m", "test", "--offline", *flags))
+                err = buf.getvalue()
+                self.assertEqual(err.count("At full context"), int("--quiet" not in flags))
+        hw["ram"]["total_gb"] = 8.59
+        hw["ram"]["avail_gb"] = 3
+        self.assertEqual(g.configure_gsq(hw, model, g.Options())[1]["warnings"], [])
 
     def test_verbose_commands(self):
         rc, out, err = self.chat(session("hello"), "/thinking off", "/thinking show", "/stats", "/help", "hi")

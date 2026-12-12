@@ -99,7 +99,7 @@ Cache sizes and engine options are chosen from the memory that is free when you 
 |---|---|
 | `--quality exact` / `balanced` / `fast` | `exact` (default) never skips anything: the answers are the published model's. `balanced` and `fast` are optional faster modes: they skip the parts of the model that matter least when those are not in memory. Measured cost on Qwen4-35B: a little skipping took a 1,000-question test from 77.3 % to 76.5 %; more skipping costs much more (docs/ENGINEERING.md). |
 | `--vram-gb`, `--ram-gb` | size of the expert caches |
-| `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | cap on the memory used in total |
+| `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | budget for estimated memory use. Actual memory can vary. On larger Macs, GSQ warns if available RAM is below the full-context estimate. |
 | `--max-ctx` | prompt + answer length in tokens, or `auto`: all CLI commands default to `auto`. Qwen4 GSQ uses up to 16,384 tokens on an 8 GB Mac. More context leaves less memory for the expert cache |
 | `--skip-tau`, `--runahead`, `--cpu-threads`, `--no-cpu-experts`, `--os-cache` | engine details, see `--help` |
 | `--temperature`, `--top-p`, `--top-k`, `--seed` | default: the model's `generation_config.json`; `--temperature 0` is greedy, as in the benchmarks |

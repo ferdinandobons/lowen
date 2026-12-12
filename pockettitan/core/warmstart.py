@@ -23,12 +23,27 @@ def profile_path(model_dir):
 def load(path, L, E):
     """{(l, e): share of uses} or None (no file, other model shape, unreadable)."""
     try:
-        d = json.loads(Path(path).read_text())
+        return decode(Path(path).read_bytes(), L, E)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def decode(data, L, E):
+    """Parse a saved frequency snapshot without making another file."""
+    try:
+        d = json.loads(data)
         if d.get("L") != L or d.get("E") != E:
             return None
-        out = {tuple(map(int, k.split(","))): float(v) for k, v in d["share"].items()}
-        return out if all(len(k) == 2 for k in out) else None
-    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        out = {}
+        for key, weight in d["share"].items():
+            layer, expert = map(int, key.split(","))
+            if not (0 <= layer < L and 0 <= expert < E) or (layer, expert) in out:
+                return None
+            if type(weight) not in (int, float) or not 0 <= weight <= 1:
+                return None
+            out[layer, expert] = float(weight)
+        return out if any(out.values()) else None
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
         return None
 
 

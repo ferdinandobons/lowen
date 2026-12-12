@@ -76,6 +76,9 @@ def prepare(a):
         g.ENGINE_LOG = False
         if pf["status"] != "tested":
             eprint("⚠️  warning:", *pf["notes"])
+        if st.get("gsq") and not a.quiet:
+            for w in pl.get("warnings", ()):
+                eprint("⚠️  warning:", w)
         st_ = ui.Style(sys.stderr)
         eprint(st_.startup(m["id"], st.get("engine")))
         with ui.loading(st_):
@@ -193,6 +196,7 @@ def cmd_doctor(a):
             ok = ok and not m["problems"] and not m["unpacked"]
             if not m["problems"] and pf["engine"]:
                 out["settings"], pl, mi, out["reason"] = g.configure(hw, m, pf["engine"], options(a), a.disk_test)
+                out["warnings"] = (pl or {}).get("warnings", [])
                 ok = ok and out["settings"] is not None
                 if m.get("gsq") and a.disk_test:
                     try:
@@ -241,7 +245,8 @@ def cmd_doctor(a):
     if out["settings"] and out["settings"].get("engine") == "mlx-dense":
         print("memory    dense model held whole in memory (no streaming from disk): "
               f"weights {out['settings']['weights_gb']} GB + KV cache {out['settings']['kv_gb']} GB")
-    for w in (pl or {}).get("warnings", ()) if not mi else ():
+    # Other sparse plans already print their warnings in ac.report.
+    for w in out.get("warnings", ()) if not mi or (out["settings"] or {}).get("gsq") else ():
         print("⚠️  WARNING:", w)
     if out["settings"]:
         print("settings  " + " ".join(f"{k}={v}" for k, v in out["settings"].items()))
@@ -1424,7 +1429,7 @@ def build_parser():
     e.add_argument("--vram-gb", type=_pos(), help="expert cache in VRAM")
     e.add_argument("--ram-gb", type=_pos(), help="expert cache in RAM")
     e.add_argument("--budget-gb", type=_pos(above=True), help="cap on RAM + VRAM used in total")
-    e.add_argument("--ram-budget-gb", type=_pos(above=True), help="cap on RAM used in total")
+    e.add_argument("--ram-budget-gb", type=_pos(above=True), help="budget for estimated total RAM usage in GB")
     e.add_argument("--vram-budget-gb", type=_pos(above=True), help="cap on VRAM used in total")
     e.add_argument("--max-ctx", type=_ctx, default=g.AUTO_CTX,
                    help="context length in tokens (default: auto, up to 16K on an 8 GB Mac with GSQ)")

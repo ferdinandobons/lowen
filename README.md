@@ -74,6 +74,10 @@ export POCKETTITAN_MODEL="/path/to/model-folder"
 
 </details>
 
+On larger Macs, `pockettitan doctor` warns when the estimated memory needed at full context exceeds available RAM. You can set a smaller memory budget without changing the model.
+
+[Using a 16 GB Mac? Check the automatic cache settings and memory budget.](docs/MAC_QUICKSTART.md#can-i-use-a-16-gb-apple-silicon-mac)
+
 ### 3. Start a chat
 
 Standard chat can send searches to Bing and open public HTTPS pages automatically. Local file actions require approval. For a private chat without web or file tools, replace the last line with **`pockettitan --offline`**.
@@ -108,6 +112,7 @@ On one MacBook Air M2 with 8 GB, two offline launches averaged **13.1 seconds to
 
 PocketTitan combines three techniques to run the published Qwen4 weights on an 8 GB Mac.
 
+- **Keep expert reads safe.** Pending SSD reads retain their destination buffers. If loading is interrupted, a completed buffer cannot be recycled twice on retry. Invalid expert frequency profiles are ignored.
 - **Read only the parts needed now.** The most frequently used experts stay in RAM. The engine starts likely SSD reads while the GPU works and gives confirmed requests priority. A wrong prediction costs time, never a skipped calculation.
 - **Compute directly on the published expert weights.** Metal kernels handle the mixed quantization formats without creating a second converted model.
 - **Keep the conversation ready.** A follow-up can reuse work from the previous turn. Short side requests can leave a longer conversation in memory when space permits.

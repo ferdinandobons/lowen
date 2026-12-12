@@ -30,5 +30,18 @@ class WarmStart(unittest.TestCase):
             del os.environ["POCKETTITAN_PROFILE"]
 
 
+class DamagedProfile(unittest.TestCase):
+    def test_bad_entry_discards_entire_snapshot(self):
+        for key, weight in (("-1,0", 0.1), ("2,0", 0.1), ("0,4", 0.1), ("0,-1", 0.1),
+                            ("1,1", float("nan")), ("1,1", float("inf")), ("1,1", 10**400),
+                            ("1,1", -0.5), ("1,1", 1.1), ("1,1", True), ("1,1", "0.5")):
+            with self.subTest(key=key, weight=weight):
+                data = json.dumps(dict(L=2, E=4, share={"0,0": 0.5, key: weight}))
+                self.assertIsNone(ws.decode(data, 2, 4))
+        self.assertIsNone(ws.load(None, 2, 4))
+        for share in ({}, {"0,0": 0.0}, {"0,0": 0.5, "00,0": 0.5}):
+            self.assertIsNone(ws.decode(json.dumps(dict(L=2, E=4, share=share)), 2, 4))
+
+
 if __name__ == "__main__":
     unittest.main()

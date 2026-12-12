@@ -149,7 +149,7 @@ class GGUFExperts:
         return dict(num_layers=self.L, num_experts=self.E, blob_bytes=self.max_bytes, inter=self.inter,
                     hidden=self.hidden, format="gguf")
 
-    def submit(self, file, addr, key, urgent=False, prio=None):
+    def submit(self, file, addr, key, urgent=False, prio=None, owner=None):
         """3 parallel reads of expert key = (layer, expert) into addr: gate | up | down."""
         p, o, parts = self.layers[key[0]], 0, []
         for x in ("gate", "up", "down"):
@@ -159,8 +159,19 @@ class GGUFExperts:
 
         def read(j, now=False):  # now: a queued guess that became a demand read (MultiFuture.promote)
             kw = {} if prio is None else dict(prio=0 if now else prio)  # no prio: the file's own order (wrappers)
-            return file.submit(*parts[j], urgent=urgent or now, layer=key[0], **kw)
-        return MultiFuture([read(j) for j in range(3)], read)
+            return file.submit(*parts[j], urgent=urgent or now, layer=key[0], owner=owner, **kw)
+        # The caller still owns the raw address until all three futures are returned.
+        # On partial submission, finish every outstanding write before unwinding.
+        submitted = []
+        try:
+            for j in range(3):
+                submitted.append(read(j))
+            return MultiFuture(submitted, read)
+        except BaseException:
+            partial = MultiFuture(submitted)
+            partial.drop()
+            partial.wait()
+            raise
 
     def nbytes(self, key):
         return self.sizes[key[0]]

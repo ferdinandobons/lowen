@@ -10,6 +10,11 @@ from concurrent.futures import ThreadPoolExecutor
 SYS = platform.system()
 
 
+def _owned_read(fn, addr, size, off, owner):
+    """The queued work item must keep the destination alive even if submit raises."""
+    return fn(addr, size, off)
+
+
 class BlobFile:
     """Positioned reads of whole blobs into raw (pinned) memory addresses, thread-safe, any OS."""
 
@@ -134,6 +139,8 @@ class BlobFile:
                     fut.set_result(args[0](*args[1:]))
                 except BaseException as e:  # noqa: BLE001
                     fut.set_exception(e)
+            # Do not keep the last destination alive while the queue is idle.
+            del fut, args
 
     def scratch(self, size):
         """Address of a 4096-aligned buffer owned by the calling reader thread."""
@@ -145,7 +152,7 @@ class BlobFile:
 
     events = None  # C3 traces: a list -> one row per read [t_enqueue, t_start, t_end, bytes, offset, class] (ns)
 
-    def submit(self, addr, size, off, urgent=False, layer=0, fn=None, prio=None):
+    def submit(self, addr, size, off, urgent=False, layer=0, fn=None, prio=None, owner=None):
         """Queue fn(addr, size, off) (default: a plain read) on a reader thread."""
         fn = fn or self._read
         if self.events is not None:
@@ -161,9 +168,14 @@ class BlobFile:
                 finally:
                     ev[2] = time.perf_counter_ns()
         if not self.sched:
-            return (self.urgent if urgent else self.pool).submit(fn, addr, size, off)
+            pool = self.urgent if urgent else self.pool
+            if owner is not None:
+                return pool.submit(_owned_read, fn, addr, size, off, owner)
+            return pool.submit(fn, addr, size, off)
         from concurrent.futures import Future
         fut = Future()
+        if owner is not None:
+            fut.buf = owner
         with self.cv:
             if self.stop:  # no reader thread is left to serve it: result() would wait for ever
                 raise RuntimeError("BlobFile is closed")

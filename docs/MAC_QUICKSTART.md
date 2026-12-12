@@ -105,6 +105,22 @@ On the test MacBook Air M2 with 8 GB, the automatic plan selected a 1.5 GB exper
 
 To connect an app or coding agent, exit chat first and follow [the local server instructions](../README.md#use-it-from-apps).
 
+### Can I use a 16 GB Apple Silicon Mac?
+
+Yes. Start with `pockettitan`. The automatic GSQ plan uses total memory to size the expert cache.
+More space can reduce SSD reads. We have measured speed only on the 8 GB M2 Air.
+
+If other apps need memory, preview a smaller plan without loading the model:
+
+```sh
+pockettitan doctor --model ~/models/Qwen4-35B-A3B-GSQ --ram-budget-gb 8
+pockettitan --ram-budget-gb 8
+```
+
+The first command checks the plan. The second starts chat. The budget covers estimated model memory,
+including the context and expert cache. Actual memory can vary. To set only the expert cache, use
+`pockettitan --ram-gb 4` instead. An available-memory warning reflects conditions at startup.
+
 ## 4. Measure the speed yourself (optional)
 
 Exit any running chat with `/exit` first. Run one test at a time from the project folder.

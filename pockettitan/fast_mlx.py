@@ -486,10 +486,10 @@ class MacEngine:
         low = low and self.planes is not None
         kw = dict(prio=(prio or 1) if prefetch else 0) if self.classes else {}  # point 7: the read's class
         if self.src is not None:
-            fut = self.src.submit(self.file, b.ctypes.data, key, urgent=not prefetch, **kw)
+            fut = self.src.submit(self.file, b.ctypes.data, key, urgent=not prefetch, owner=b, **kw)
         else:
             fut = read_expert(self.file, self.planes, b.ctypes.data, key, self.E, self.EB, low, urgent=not prefetch,
-                              layer=key[0], **kw)
+                              layer=key[0], owner=b, **kw)
         try:  # B1: the read holds its buffer until every part has ended, whoever drops the inflight entry (the reader
             fut.buf = b  # threads keep the parts alive, not the MultiFuture: each part holds it too)
             for f in getattr(fut, "futs", ()):
@@ -557,12 +557,15 @@ class MacEngine:
         """Reads that have finished (prefetches mostly) enter the cache, as the PC's _settle; frees their buffers.
         Neither `protect` (this layer's experts) nor the other finished reads can be the eviction victim."""
         if self.dying:  # dropped reads (unpicked guesses) whose started parts have ended: their buffers are free
-            ended, alive = [], []
-            for x in self.dying:  # B2: done() asked once per read (a read ending between two asks leaked its slot)
-                (ended if x[0].done() else alive).append(x)
-            for fut, b in ended:
-                self._recycle_or_free(b)
-            self.dying = alive
+            # Ask once per read. Detach each completed group before recycling so
+            # an interrupted retry cannot offer the same slot to two writers.
+            i = 0
+            while i < len(self.dying):
+                if self.dying[i][0].done():
+                    _, b = self.dying.pop(i)
+                    self._recycle_or_free(b)
+                else:
+                    i += 1
         done = [kk for kk, (f, _) in self.inflight.items() if f.done()]
         keep = set(protect) | set(done)
         for key in done:
@@ -601,8 +604,11 @@ class MacEngine:
             self._evict(min(cand, key=lambda kk: (sc.get(kk, 0.0), kk)))
 
     def _evict(self, v):
+        # Keep the owner attached until outstanding GPU work has completed.
+        if self._last_out is not None or self._spec_pend:
+            self._wait_tail()
+        slot = self.slot_of.pop(v, None)
         del self.cache[v], self.loc[v]
-        self._recycle(self.slot_of.pop(v, None))
         self.cache_bytes -= self.sizes.pop(v, 0)
         if v in self.prefetched:  # read by a guess, evicted before any layer asked for it
             self.stats["prefetch_wasted"] += 1
@@ -613,6 +619,8 @@ class MacEngine:
             self.slab_keys[v[0]].discard(v)
             self.slab_over[v[0]].discard(v)
             self.table[v] = -1
+        # A recycling failure must not leave the removed slot charged to the cache.
+        self._recycle(slot)
 
     def _recycle(self, z):
         """An evicted expert's (or a cancelled read's) ZSlot goes back to the free list. Safe to overwrite, because

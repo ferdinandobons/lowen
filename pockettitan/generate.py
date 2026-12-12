@@ -490,6 +490,10 @@ def check_budgets(o, mi, engine, vram, ram, extra):
     for flag, cap, used in (("--budget-gb", o.budget_gb, v + r), ("--ram-budget-gb", o.ram_budget_gb, r),
                             ("--vram-budget-gb", o.vram_budget_gb, v)):
         if cap is not None and used > cap + 1e-6:
+            if engine == "mlx":
+                minimum = math.ceil(used * 100) / 100
+                raise UserError(f"The estimated memory use exceeds {flag} {cap} GB. "
+                                f"Set {flag} to {minimum:.2f} GB or more, or reduce --ram-gb.")
             raise UserError(f"the chosen cache sizes need {used:.1f} GB (RAM {r:.1f} + VRAM {v:.1f} in all, with the fixed "
                             f"parts), more than {flag} {cap:g}: lower --vram-gb / --ram-gb or leave them out")
 
@@ -521,13 +525,15 @@ def configure(hw, m, engine, o, disk_test=False):
 
 
 GSQ_SKELETON_GB = 1.9  # measured: resident 1.88 GB after load with --dense --skeleton (results/c2b_ab*.json)
-GSQ_EXPERTS_GB = 12.1  # measured: routed experts of layers 0-39 in the IQ3_XXS GGUF
+GSQ_AUTO_CACHE_GB = 12.1  # keep the existing automatic cache ceiling
+# IQ3_XXS payload plus fast_mlx._slot_bytes alignment allowance for all 40 x 256 experts.
+GSQ_SLOT_CAPACITY_GB = (12_108_955_648 + 40 * 256 * 16_384) / 1e9
 GSQ_FREE_GB = 6.5  # estimate: what the expert cache leaves to macOS, the apps, the KV cache and MLX on any Mac
 
 
 def configure_gsq(hw, m, o):
     """GSQ GGUF settings: exact (no skip rule, no substitutes). Expert cache: 1.5 GB on an 8 GB Mac (the measured best of
-    C2(b): 1.89 GB read 15 % less but swapped more), else total RAM - 6.5 GB (estimate), at most every expert."""
+    C2(b): 1.89 GB read 15 % less but swapped more), else total RAM - 6.5 GB (estimate), capped at 12.1 GB."""
     for name in ("skip_tau", "sub_ranks", "prefill_tau"):
         if getattr(o, name):
             raise UserError(f"--{name.replace('_', '-')}: the GSQ path is exact (no skip rule)")
@@ -542,10 +548,10 @@ def configure_gsq(hw, m, o):
     if o.ram_gb is not None:
         cache = o.ram_gb
     else:
-        cache = 1.5 if total < 12 else min(GSQ_EXPERTS_GB, total - GSQ_FREE_GB)
+        cache = 1.5 if total < 12 else min(GSQ_AUTO_CACHE_GB, total - GSQ_FREE_GB)
     # B5: the unified-memory budget check of the other Mac paths (check_budgets): skeleton + KV cache + overhead + cache
     kv = kv_gb(cfg, ctx, "mlx")
-    bmi = dict(resident_gb=GSQ_SKELETON_GB, N_e_gb=GSQ_EXPERTS_GB)
+    bmi = dict(resident_gb=GSQ_SKELETON_GB, N_e_gb=GSQ_SLOT_CAPACITY_GB)
     fixed = GSQ_SKELETON_GB + kv + ac.overheads(bmi, "unified")[1]
     caps = [c for c in (o.budget_gb, o.ram_budget_gb) if c is not None]
     if o.ram_gb is None and caps and cache > min(caps) - fixed:  # automatic cache: fit it to the user's budget
@@ -558,7 +564,21 @@ def configure_gsq(hw, m, o):
     cache = round(max(0.5, cache), 2)
     check_budgets(o, bmi, "mlx", 0.0, cache, kv)
     st = dict(engine="mlx", cache_gb=cache, max_ctx=ctx, gsq=m["gsq"])
-    pl = dict(ok=True, warnings=[], ram_gb=cache)
+    warnings = []
+    available = hw["ram"].get("avail_gb")
+    # Larger tiers are estimates. Show the risk without silently changing a requested cache or context.
+    estimate = fixed + min(cache, GSQ_SLOT_CAPACITY_GB)
+    if total >= 12 and available is not None and 0 <= available and round(available, 2) < round(estimate, 2):
+        hint = "Close other apps to free memory."
+        if available >= fixed + ac.MIN_RAM_TIER_GB:
+            if o.ram_gb is not None and cache > ac.MIN_RAM_TIER_GB:
+                hint = "Close other apps or reduce --ram-gb."
+            elif o.ram_gb is None:
+                flag = "--budget-gb" if o.budget_gb is not None else "--ram-budget-gb"
+                hint = f"Close other apps or lower the memory budget with {flag}."
+        warnings.append(f"At full context the estimated memory use is {estimate:.2f} GB. "
+                        f"Only {available:.2f} GB is available now. {hint}")
+    pl = dict(ok=True, warnings=warnings, ram_gb=cache)
     mi = dict(resident_gb=GSQ_SKELETON_GB, kv_gb=round(kv, 2))
     return st, pl, mi, None
 

@@ -4,10 +4,11 @@ its slot), B3 (a failed prefetch raised in settle and killed the token), B8 (gen
 import time
 import types
 import unittest
+from threading import Event
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from pockettitan import fast_mlx
-from pockettitan.gguf_experts import MultiFuture
+from pockettitan.gguf_experts import GGUFExperts, MultiFuture
 
 
 class FakeFut:
@@ -34,6 +35,99 @@ def stub_engine():
 
 
 class B1MultiPartRead(unittest.TestCase):
+    def test_queued_writer_retains_slot_even_when_submit_raises(self):
+        import gc
+        import weakref
+        from pockettitan.core.blobio import BlobFile
+
+        class Buffer:
+            ctypes = types.SimpleNamespace(data=1)
+
+        pending = []
+
+        class Pool:
+            def submit(self, *work):
+                pending.append(work)
+                raise RuntimeError("no worker")
+
+        file = BlobFile.__new__(BlobFile)
+        file.sched, file.urgent = 0, Pool()
+        file._read = lambda addr, size, off: ref() is not None
+        src = GGUFExperts.__new__(GGUFExperts)
+        src.layers = [{k: dict(nb=8, off=0) for k in ("gate", "up", "down")}]
+        buffers = [Buffer()]
+        ref = weakref.ref(buffers[0])
+        engine = types.SimpleNamespace(file=file, src=src, classes=False, cache={}, inflight={},
+                                       _buf=lambda key: buffers.pop())
+        with self.assertRaisesRegex(RuntimeError, "no worker"):
+            fast_mlx.MacEngine.submit(engine, (0, 0))
+        gc.collect()
+        fn, *args = pending.pop()
+        self.assertTrue(fn(*args))
+        del fn, args
+        gc.collect()
+        self.assertIsNone(ref())
+
+    def test_partial_submission_drains_running_and_cancels_queued(self):
+        class Writer(Future):
+            def exception(self, timeout=None):
+                if self.running():
+                    self.set_exception(OSError("earlier read failed"))
+                return super().exception(timeout)
+
+        src = types.SimpleNamespace(layers=[{k: dict(nb=8, off=0) for k in ("gate", "up", "down")}])
+        for failure in (0, 1, 2):
+            submitted = []
+
+            def submit(*args, **kwargs):
+                if len(submitted) == failure:
+                    raise RuntimeError("queue closed")
+                part = Writer()
+                if not submitted:
+                    part.set_running_or_notify_cancel()
+                submitted.append(part)
+                return part
+
+            with self.assertRaisesRegex(RuntimeError, "queue closed"):
+                GGUFExperts.submit(src, types.SimpleNamespace(submit=submit), 0, (0, 0))
+            self.assertTrue(all(f.done() for f in submitted))
+            if failure == 2:
+                self.assertTrue(submitted[1].cancelled())
+
+    def test_partial_submission_waits_for_real_writer(self):
+        started, release, joined, draining = Event(), Event(), Event(), Event()
+        src = types.SimpleNamespace(layers=[{k: dict(nb=8, off=0) for k in ("gate", "up", "down")}])
+
+        def write():
+            started.set()
+            release.wait(5)
+            joined.set()
+
+        with ThreadPoolExecutor(2) as pool:
+            def submit(*args, **kwargs):
+                if started.is_set():
+                    raise OSError("second request rejected")
+                future = pool.submit(write)
+                self.assertTrue(started.wait(2))
+                cancel = future.cancel
+
+                def cancel_running():
+                    draining.set()
+                    return cancel()
+
+                future.cancel = cancel_running
+                return future
+
+            result = pool.submit(GGUFExperts.submit, src, types.SimpleNamespace(submit=submit), 0, (0, 0))
+            try:
+                self.assertTrue(draining.wait(2))
+                self.assertFalse(result.done())
+            finally:
+                release.set()
+            with self.assertRaisesRegex(OSError, "second request rejected"):
+                result.result(timeout=2)
+            self.assertTrue(joined.is_set())
+
     def test_exception_waits_for_every_part(self):
         with ThreadPoolExecutor(3) as ex:
             ended = []
@@ -69,6 +163,27 @@ class B1MultiPartRead(unittest.TestCase):
 
 
 class B2Settle(unittest.TestCase):
+    def test_interrupted_recycling_never_duplicates_a_slot_on_retry(self):
+        e = stub_engine()
+        pending = FakeFut([False, False, True])
+        e.dying = [(pending, "active"), (FakeFut(), "first"), (FakeFut(), "second")]
+
+        def interrupted(slot):
+            e.recycled.append(slot)
+            raise KeyboardInterrupt
+
+        e._recycle_or_free = interrupted
+        with self.assertRaises(KeyboardInterrupt):
+            fast_mlx.MacEngine.settle(e)
+        e._recycle_or_free = e.recycled.append
+        fast_mlx.MacEngine.settle(e)
+        self.assertEqual(e.recycled, ["first", "second"])
+        self.assertEqual(e.dying, [(pending, "active")])
+        fast_mlx.MacEngine.settle(e)
+        self.assertEqual(e.recycled, ["first", "second", "active"])
+        self.assertEqual(e.dying, [])
+
+
     def test_dying_read_not_lost_when_it_ends_between_two_asks(self):
         e = stub_engine()
         e.dying = [(FakeFut([False, True]), "slot")]  # not done at the first ask, done at the second
