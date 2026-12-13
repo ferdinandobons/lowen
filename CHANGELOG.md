@@ -1,5 +1,30 @@
 # Changelog
 
+## [v0.4.0](https://github.com/ferdinandobons/pockettitan/releases/tag/v0.4.0) · 2026-12-13 · Pre-release
+
+### Optional SSD prefetch history on Apple Silicon
+
+Use `pockettitan --prefetch-history` to try a more selective SSD read policy with Qwen4 GSQ. PocketTitan tracks repeated misses during generation and defers unlikely reads until the model asks for them. Every selected expert still runs. This experimental option is off by default.
+
+- Use `pockettitan doctor --prefetch-history` to check the effective setting. The flags also work with `run` and `serve`.
+- Use `--no-prefetch-history` to override `PT_PREFETCH_HISTORY=1`. The option requires GSQ and single-token decoding.
+- Switching the option preserves compatible saved prompts. No model conversion or new download is needed.
+
+#### Verification
+
+On an 8 GB M2 MacBook Air, two replies matched all 94 reference tokens and full score digests. The second turn reused 92 tokens. The policy deferred 592 speculative reads and later served 58 of those on demand. This is a scheduling count. Actual SSD traffic and speed depend on the workload. The Apple Silicon test selection passed 328 tests with three skips.
+
+#### Update
+
+From a clean checkout on main, run the following commands.
+
+```sh
+git pull --ff-only
+sh scripts/install.sh
+```
+
+Open a new Terminal window and run `pockettitan doctor`. See the [quick start](https://github.com/ferdinandobons/pockettitan/blob/v0.4.0/README.md#quick-start) and [engine options](https://github.com/ferdinandobons/pockettitan/blob/v0.4.0/docs/USAGE.md).
+
 ## [v0.3.1](https://github.com/ferdinandobons/pockettitan/releases/tag/v0.3.1) · 2026-12-12 · Pre-release
 
 ### Safer expert streaming and clearer memory checks
