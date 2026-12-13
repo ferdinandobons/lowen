@@ -98,6 +98,7 @@ Cache sizes and engine options are chosen from the memory that is free when you 
 | flag | meaning |
 |---|---|
 | `--quality exact` / `balanced` / `fast` | `exact` (default) never skips anything: the answers are the published model's. `balanced` and `fast` are optional faster modes: they skip the parts of the model that matter least when those are not in memory. Measured cost on Qwen4-35B: a little skipping took a 1,000-question test from 77.3 % to 76.5 %; more skipping costs much more (docs/ENGINEERING.md). |
+| `--prefetch-history`, `--no-prefetch-history` | Experimental GSQ filter for speculative SSD reads during single-token generation. After repeated wrong guesses, defer the read until the router requests it. All selected experts still run. Off by default. Explicit flags override `PT_PREFETCH_HISTORY`. Check with `pockettitan doctor --model ~/models/Qwen4-35B-A3B-GSQ --prefetch-history`. |
 | `--vram-gb`, `--ram-gb` | size of the expert caches |
 | `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | budget for estimated memory use. Actual memory can vary. On larger Macs, GSQ warns if available RAM is below the full-context estimate. |
 | `--max-ctx` | prompt + answer length in tokens, or `auto`: all CLI commands default to `auto`. Qwen4 GSQ uses up to 16,384 tokens on an 8 GB Mac. More context leaves less memory for the expert cache |
@@ -178,7 +179,9 @@ API's form, also while streaming. A call that does not parse is returned as text
 - A long first message (2,048 tokens or more: an agent's instructions and tool list) is read once and its result kept
   on disk, in `~/.pockettitan/prompts/` (the 4 most recently used; about 25 KB per token on the 80B, 100 KB on the 30B).
   A later session, or the server after a restart, that starts with exactly the same message loads it instead of
-  reading it again. It matches only the same model with the same settings. The files hold the prompt's tokens, so they
+  reading it again. The model and settings that affect the saved state must match. Switching
+  `--prefetch-history` on or off preserves reuse because it only changes read scheduling.
+  The files hold the prompt's tokens, so they
   are as private as the prompt; delete the folder to remove them, or set `POCKETTITAN_PROMPT_STORE=0` to turn it off.
 - The server holds one conversation at a time. A request with a different start in between (an app's side request
   for a title or a summary, another client) replaces it, and the next turn of the first conversation is read again

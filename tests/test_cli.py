@@ -1762,6 +1762,29 @@ class PromptStoreTest(unittest.TestCase):
         self.assertEqual(sum(len(x) for n, x in s2.eng.calls if n == "prefill"), len(p2) - b)
         self.assertNotIn("save", s2.eng.names())
 
+    def test_gsq_prefetch_history_reuses_pre_option_prompt_state(self):
+        model = dict(id="test", path=Path(self.dir.name), cfg=dict(model_type="qwen4_moe", eos_token_id=EOS))
+        base = dict(engine="mlx", gsq={"gguf": "example.gguf"}, cache_gb=1.5)
+
+        def fresh(**overrides):
+            engine = Saving("ok")
+            engine.e = types.SimpleNamespace(packed_prefill=0)
+            engine.prefill_chunk = 64
+            return g._make_session(model, {**base, **overrides}, engine, self.session().tok, "mlx", 8192)
+
+        with mock.patch.dict(os.environ, POCKETTITAN_HOME=self.dir.name, POCKETTITAN_PROMPT_STORE="1"):
+            collect(fresh(), self.prompt())
+            for enabled in (False, True):
+                with self.subTest(enabled=enabled):
+                    session = fresh(prefetch_history=enabled)
+                    prompt = self.prompt(user=(4, 5))
+                    text, result = collect(session, prompt)
+                    self.assertEqual((text, result.reused_tokens), ("ok", 2101))
+                    self.assertEqual(session.eng.state[:len(prompt)], prompt)
+                    self.assertNotIn("save", session.eng.names())
+            _, changed = collect(fresh(prefetch_history=True, skip_tau=.01), self.prompt())
+            self.assertEqual(changed.reused_tokens, 0)
+
     def test_no_match_for_other_settings_or_other_text_or_short_prompts(self):
         collect(self.session(), self.prompt())
         for s, p in ((self.session(tag="other"), self.prompt()), (self.session(), self.prompt(sys_len=2101)),

@@ -1440,6 +1440,8 @@ def build_parser():
     e.add_argument("--cpu-threads", type=_pos(int, 1), help="threads for CPU experts")
     e.add_argument("--no-cpu-experts", dest="cpu_experts", action="store_false",
                    help="GPU reads RAM experts over PCIe (disables skip rule and runahead)")
+    e.add_argument("--prefetch-history", action=argparse.BooleanOptionalAction, default=None,
+                   help="GSQ: learn which SSD reads to defer while generating (experimental, off by default)")
     e.add_argument("--os-cache", action="store_true", help="let the OS cache the expert file (uses more RAM)")
 
     thk = argparse.ArgumentParser(add_help=False)

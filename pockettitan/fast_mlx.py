@@ -138,7 +138,7 @@ class MacEngine:
     @gguf_index.loading()
     def __init__(self, path, cache_gb=1.5, skip_tau=None, sub_ranks=0, prefill_tau=None, prefetch=True,
                  threads=4, decay=0.95, plane_theta=None, look=1, preload=True, log=print, profile=None, gguf=None, prefetch_tau=None, exact_slots=False, hc_guess=True, dense_gguf=None, dense_check=False, ngram_gguf=None, skeleton=False,
-                 switch_interval=None, guess_log=0, prefetch_classes=False, probation=False, slabs=None, tokenizer=None):  # E68: 4 beat 8/16/32 on the M2 (the SSD saturates at queue depth 2)
+                 switch_interval=None, guess_log=0, prefetch_classes=False, probation=False, slabs=None, tokenizer=None, prefetch_history=None):  # E68: 4 beat 8/16/32 on the M2 (the SSD saturates at queue depth 2)
         from mlx_lm.utils import load_model
         from pockettitan.tokenizer import load_tokenizer
         self.path = Path(path)
@@ -225,7 +225,9 @@ class MacEngine:
         self.skip_tau, self.prefill_tau, self.sub_ranks, self.do_prefetch = skip_tau, prefill_tau, sub_ranks, prefetch
         self.prefetch_tau = prefetch_tau  # M5: prefetch only guesses with router weight >= this
         self.prefetch_history = None
-        if (os.environ.get("PT_PREFETCH_HISTORY") == "1" and self.src is not None
+        if prefetch_history is None:
+            prefetch_history = os.environ.get("PT_PREFETCH_HISTORY") == "1"
+        if (prefetch_history and self.src is not None
                 and prefetch and self.look == 1 and not BATCH):
             self.prefetch_history = PrefetchHistory(self.E, self.src.sizes)
         self.unified, self.cache_gb, self.hc_guess = True, cache_gb, hc_guess

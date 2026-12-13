@@ -82,6 +82,8 @@ On larger Macs, `pockettitan doctor` warns when the estimated memory needed at f
 
 Standard chat can send searches to Bing and open public HTTPS pages automatically. Local file actions require approval. For a private chat without web or file tools, replace the last line with **`pockettitan --offline`**.
 
+To try fewer speculative SSD reads during generation, use `pockettitan --prefetch-history` with Qwen4 GSQ. This experimental option is off by default. It leaves the model weights and expert selection unchanged. See [engine options](docs/USAGE.md).
+
 Once the check says `ready`, open Terminal in any folder and run this command. No environment activation is needed.
 
 ```sh

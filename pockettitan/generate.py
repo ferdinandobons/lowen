@@ -446,6 +446,7 @@ class Options:
     cpu_threads: int | None = None
     max_ctx: int = DEFAULT_CTX
     os_cache: bool = False
+    prefetch_history: bool | None = None
 
 
 MLX_KV_BITS, MLX_KV_GROUP = 8, 64  # Mac: keys and values stored at 8 bits (E71: half the memory, PPL +0.05 %)
@@ -507,6 +508,8 @@ def ctx_top(cfg, engine):
 def configure(hw, m, engine, o, disk_test=False):
     """configure_one; with --max-ctx auto, a smaller context when the chosen one leaves no room for the plan (an 8 GB
     Mac with the 30B: 8K needs 0.6 GB more than run's 2K)."""
+    if o.prefetch_history and not m.get("gsq"):
+        raise UserError("--prefetch-history requires a GSQ model")
     if m.get("dense"):
         return configure_dense(hw, m, o)
     if m.get("gsq"):
@@ -563,7 +566,12 @@ def configure_gsq(hw, m, o):
             return None, dict(ok=False, reason=why, warnings=[]), None, why
     cache = round(max(0.5, cache), 2)
     check_budgets(o, bmi, "mlx", 0.0, cache, kv)
-    st = dict(engine="mlx", cache_gb=cache, max_ctx=ctx, gsq=m["gsq"])
+    history = o.prefetch_history
+    if history is None:
+        history = os.environ.get("PT_PREFETCH_HISTORY") == "1"
+    if history and os.environ.get("POCKETTITAN_MLX_BATCH") == "1":
+        raise UserError("--prefetch-history requires single-token decoding. Disable POCKETTITAN_MLX_BATCH.")
+    st = dict(engine="mlx", cache_gb=cache, max_ctx=ctx, gsq=m["gsq"], prefetch_history=history)
     warnings = []
     available = hw["ram"].get("avail_gb")
     # Larger tiers are estimates. Show the risk without silently changing a requested cache or context.
@@ -679,11 +687,11 @@ class MLXEngine:
     skip rule and substitutes as the PC engine (pockettitan/core)."""
     prefill_chunk = 4096  # A1: Session feeds the prompt in calls this long; StreamMoE takes T > 1 layer by layer (E84)
 
-    def __init__(self, path, cache_gb, skip_tau=None, sub_ranks=0, prefill_tau=None, profile=None, gsq=None, tokenizer=None, **_):
+    def __init__(self, path, cache_gb, skip_tau=None, sub_ranks=0, prefill_tau=None, profile=None, gsq=None, tokenizer=None, prefetch_history=None, **_):
         from pockettitan.fast_mlx import MacEngine
         kw = {}
         if gsq:  # M-USE: the exact GSQ path, the settings of bench/mac_run.py --dense --skeleton --exact_slots
-            kw = dict(gguf=gsq["gguf"], ngram_gguf=gsq["ngram_gguf"], dense_gguf=True, skeleton=True, exact_slots=True)
+            kw = dict(prefetch_history=prefetch_history, gguf=gsq["gguf"], ngram_gguf=gsq["ngram_gguf"], dense_gguf=True, skeleton=True, exact_slots=True)
         self.e = MacEngine(path, cache_gb=cache_gb, skip_tau=skip_tau, sub_ranks=sub_ranks, prefill_tau=prefill_tau,
                            profile=profile, tokenizer=tokenizer, log=lambda m: ENGINE_LOG and print(m, file=sys.stderr), **kw)
         self.prefix_checkpoint = bool(os.environ.get("PT_PREFIX_CHECKPOINT") == "1" and gsq
@@ -930,8 +938,10 @@ def _make_session(m, settings, eng, tok, kind, max_ctx):
             eng.route_log.clear()
         rewind = eng.rewind if kind in ("mlx", "mlx-dense") else rewind_pc
     # saved first messages match only this model with the settings that shape its state (not the memory sizes)
-    tag = json.dumps([m["id"], kind, sorted((k, str(v)) for k, v in settings.items()
-                                            if not any(w in k for w in ("gb", "ctx", "profile", "thread")))]
+    # Speculative SSD scheduling never changes the prompt tensors. Keep pre-option keys reusable.
+    state_settings = sorted((k, str(v)) for k, v in settings.items()
+                            if k != "prefetch_history" and not any(w in k for w in ("gb", "ctx", "profile", "thread")))
+    tag = json.dumps([m["id"], kind, state_settings]
                      + store_identity(m, settings, packed_prefill=eng.e.packed_prefill if kind == "mlx" else False))
     home = Path(os.environ.get("POCKETTITAN_HOME") or Path.home() / ".pockettitan")
     prompt_dir = home / "prompts" / Path(m["path"]).name

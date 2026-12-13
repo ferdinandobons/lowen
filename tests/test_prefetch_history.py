@@ -1,5 +1,7 @@
 """One-step prefetch feedback, without model files or a compute backend."""
+import os
 import unittest
+from unittest.mock import patch
 
 from pockettitan.core.prefetch_history import PrefetchHistory
 
@@ -66,6 +68,35 @@ class PrefetchHistoryTests(unittest.TestCase):
         self.history.observe(0, set(), self.stats)
         self.history.observe(2, {(2, 1)}, self.stats)
         self.assertEqual(self.stats, self.history.counters())
+
+
+class HistoryOptionsTests(unittest.TestCase):
+    def plan(self, words, env="0", batch="0", gsq=True):
+        from pockettitan import cli, generate as g
+        cfg = dict(model_type="qwen4_moe", num_hidden_layers=40, full_attention_interval=4,
+                   num_key_value_heads=2, head_dim=256, max_position_embeddings=262144)
+        model = dict(cfg=cfg, gsq=dict(gguf="a", ngram_gguf="b") if gsq else None)
+        with patch.dict(os.environ, PT_PREFETCH_HISTORY=env, POCKETTITAN_MLX_BATCH=batch):
+            args = cli.build_parser().parse_args(words)
+            return g.configure(dict(ram=dict(total_gb=8.59, avail_gb=4.0)), model,
+                               "mlx", cli.options(args))[0]
+
+    def test_explicit_option_wins_and_cache_stays_exact(self):
+        for command in ([], ["doctor"], ["run"], ["serve"]):
+            with self.subTest(command=command):
+                self.assertFalse(self.plan(command)["prefetch_history"])
+                self.assertTrue(self.plan(command, env="1")["prefetch_history"])
+                self.assertFalse(self.plan(command + ["--no-prefetch-history"], env="1")["prefetch_history"])
+                settings = self.plan(command + ["--prefetch-history"])
+                self.assertTrue(settings.pop("prefetch_history"))
+                self.assertEqual(settings, {k: v for k, v in self.plan(command).items() if k != "prefetch_history"})
+
+    def test_unsupported_modes(self):
+        from pockettitan.generate import UserError
+        with self.assertRaisesRegex(UserError, "GSQ"):
+            self.plan(["--prefetch-history"], gsq=False)
+        with self.assertRaisesRegex(UserError, "single-token"):
+            self.plan(["--prefetch-history"], batch="1")
 
 
 if __name__ == "__main__":
