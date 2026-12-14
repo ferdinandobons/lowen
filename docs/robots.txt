@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://ferdinandobons.github.io/pockettitan/sitemap.xml
+Sitemap: https://ferdinandobons.github.io/lowmeminfer/sitemap.xml

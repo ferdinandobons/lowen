@@ -28,7 +28,7 @@ def models():
 class SameAsTransformers(unittest.TestCase):
     def test_all_models(self):
         from transformers import AutoTokenizer
-        from pockettitan.tokenizer import LightTokenizer
+        from lowmeminfer.tokenizer import LightTokenizer
         for m in models():
             with self.subTest(model=m.name):
                 ref, light = AutoTokenizer.from_pretrained(str(m)), LightTokenizer(m)

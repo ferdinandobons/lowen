@@ -1,4 +1,4 @@
-"""Equivalence of pockettitan/torch_model.py with the Hugging Face transformers Qwen3-MoE reference.
+"""Equivalence of lowmeminfer/torch_model.py with the Hugging Face transformers Qwen3-MoE reference.
 
 A tiny random Qwen3-MoE is quantized in the MLX format (affine, group 64, 4-bit weights, 8-bit router,
 bf16 scales/biases), written as MLX-style safetensors, and run by torch_model.Qwen3MoE. The HF model
@@ -19,7 +19,7 @@ import torch
 from safetensors.torch import save_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pockettitan.torch_model import Qwen3MoE  # noqa: E402
+from lowmeminfer.torch_model import Qwen3MoE  # noqa: E402
 
 GS = 64
 
@@ -41,7 +41,7 @@ def quantize(w, bits):
 
 def main(fp32=False):
     if fp32:
-        import pockettitan.torch_model as tm
+        import lowmeminfer.torch_model as tm
         tm.BF = torch.float32
     torch.manual_seed(0)
     from transformers import Qwen3MoeConfig, Qwen3MoeForCausalLM
@@ -123,11 +123,11 @@ def main(fp32=False):
 
 
 def fast_check():
-    """pockettitan/fast.py (fused kernels, address table, VRAM cache) vs the static forward, tiny model,
+    """lowmeminfer/fast.py (fused kernels, address table, VRAM cache) vs the static forward, tiny model,
     bf16: decode token by token (teacher forced) and compare per-position logits."""
-    import pockettitan.torch_model as tm
+    import lowmeminfer.torch_model as tm
     tm.BF = torch.bfloat16
-    from pockettitan.fast import FastMoE
+    from lowmeminfer.fast import FastMoE
     torch.manual_seed(1)
     from transformers import Qwen3MoeConfig, Qwen3MoeForCausalLM  # noqa: F401
     H, I, E, L, V = 256, 128, 16, 3, 512
@@ -163,7 +163,7 @@ def fast_check():
         json.dump(dict(cfg, model_type="qwen3_moe", quantization=quant), open(d / "config.json", "w"))
         ref = Qwen3MoE(d)
         want = ref.logits(ref.hidden(ids)[0]).cpu()
-        from pockettitan.pack_pc import main as pack
+        from lowmeminfer.pack_pc import main as pack
         pack(d)
         EB = json.load(open(d / "experts_pc.json"))["blob_bytes"]
         gb = lambda n: n * EB / 1e9 + 1e-12
@@ -192,12 +192,12 @@ def fast_check():
 
 
 if __name__ == "__main__":
-    import pockettitan.torch_model as tm
+    import lowmeminfer.torch_model as tm
     print("fp32 activations (must match the reference exactly):")
     ok = main(fp32=True)
     tm.BF = torch.bfloat16
     print("bf16 activations as in MLX (informational: bf16 rounding is amplified by random weights):")
     main(fp32=False)
-    print("fast decode engine (pockettitan/fast.py) vs static forward, bf16:")
+    print("fast decode engine (lowmeminfer/fast.py) vs static forward, bf16:")
     ok &= fast_check()
     sys.exit(0 if ok else 1)

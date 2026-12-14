@@ -4,7 +4,7 @@ import socket
 import unittest
 from unittest.mock import patch, Mock
 
-from pockettitan import web_fetch as f
+from lowmeminfer import web_fetch as f
 
 
 class Fetch(unittest.TestCase):
@@ -63,3 +63,18 @@ class Fetch(unittest.TestCase):
             self.assertIn("exceeds", f.web_fetch("https://example.org/"))
             conn.return_value.getresponse.return_value.headers.replace_header("Content-Type", "application/pdf")
             self.assertIn("Tool failed", f.web_fetch("https://example.org/"))
+
+    def test_gzip_main_and_decoded_limit(self):
+        import gzip
+        with patch.object(f, "_Connection") as conn:
+            response = self.response()
+            conn.return_value.getresponse.return_value = response
+            response.headers["Content-Encoding"] = "gzip"
+            url = "https://example.org/"
+            response.read.return_value = gzip.compress(b"menu " * 1200 + b"<main>Article</main>")
+            self.assertEqual(f.web_fetch(url), "Page extract from " + url + "\nArticle")
+            response.read.return_value = gzip.compress(b"x" * (f._MAX_BODY + 1))
+            self.assertIn("exceeds", f.web_fetch(url))
+            for bad in [b"garbage", gzip.compress(b"hello")[:-3], gzip.compress(b"A") * 2]:
+                response.read.return_value = bad
+                self.assertIn("Tool failed", f.web_fetch(url))

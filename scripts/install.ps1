@@ -1,4 +1,4 @@
-# PocketTitan installer for Windows + NVIDIA. Run from the repository folder:
+# LowMemInfer installer for Windows + NVIDIA. Run from the repository folder:
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 # It checks the machine, creates .venv, installs the CUDA build of torch and the package, then runs the doctor.
 # Nothing is downloaded besides Python packages; no model is downloaded.
@@ -10,7 +10,7 @@ function Ok($msg) { Write-Host "ok   $msg" -ForegroundColor Green }
 
 # 1. NVIDIA GPU and driver
 $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-if (-not $smi) { Fail "no NVIDIA driver found (nvidia-smi). PocketTitan needs an NVIDIA GPU on Windows." }
+if (-not $smi) { Fail "no NVIDIA driver found (nvidia-smi). LowMemInfer needs an NVIDIA GPU on Windows." }
 $gpu = (& nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | Select-Object -First 1)
 Ok "GPU: $gpu"
 
@@ -43,9 +43,9 @@ if ($LASTEXITCODE -ne 0) { Fail "pip install failed (see above)" }
 Ok "installed"
 
 # 5. The doctor: machine check and disk speed (no model needed)
-& ".venv\Scripts\pockettitan.exe" doctor --disk-test
+& ".venv\Scripts\lowmeminfer.exe" doctor --disk-test
 Write-Host ""
 Write-Host "Next: download a model (see README, 'Pick a model'), then:" -ForegroundColor Cyan
 Write-Host "  .venv\Scripts\activate"
-Write-Host "  pockettitan pack --model models\MODEL"
-Write-Host "  pockettitan --model models\MODEL"
+Write-Host "  lowmeminfer pack --model models\MODEL"
+Write-Host "  lowmeminfer --model models\MODEL"

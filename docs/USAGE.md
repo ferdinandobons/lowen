@@ -1,6 +1,6 @@
-# Using PocketTitan
+# Using LowMemInfer
 
-`pockettitan` runs Mixture-of-Experts models that do not fit in memory, with the experts split over VRAM, RAM and SSD.
+`lowmeminfer` runs Mixture-of-Experts models that do not fit in memory, with the experts split over VRAM, RAM and SSD.
 
 ## What works where
 
@@ -13,7 +13,7 @@
 
 On the Mac, **Qwen4-35B-A3B GSQ** uses a model directory with a `gsq.json` manifest pointing to the main GGUF and Q8_0 n-gram table. Allow about 37 GB for both. The engine reads experts from the SSD while it computes. Keep the same chat open to reuse the work already done on a long document. See [measurements and limitations](ENGINEERING.md#long-document-tests).
 
-Other tested models include Qwen3-30B-A3B-Instruct-2507 and Qwen3-Next-80B-A3B-Instruct in MLX 4-bit format (group size 64). Arbitrary GGUF files are unsupported. Run `pockettitan doctor --model DIR` to check a model directory.
+Other tested models include Qwen3-30B-A3B-Instruct-2507 and Qwen3-Next-80B-A3B-Instruct in MLX 4-bit format (group size 64). Arbitrary GGUF files are unsupported. Run `lowmeminfer doctor --model DIR` to check a model directory.
 
 Expect slow prompts with Qwen3-Next: it reads the prompt one token at a time (15–18 s for the one-sentence prompts in
 the README), so long documents take many minutes. In interactive chat, a follow-up normally reads only the
@@ -23,7 +23,7 @@ re-reads everything unless the text matches exactly.
 
 ## Install
 
-Python 3.12 or newer, in a virtual environment, from the repository directory. PocketTitan is not on PyPI.
+Python 3.12 or newer, in a virtual environment, from the repository directory. LowMemInfer is not on PyPI.
 
 **Windows + NVIDIA.** Install Visual Studio Build Tools with the C++ workload (a small CPU kernel is compiled on first
 use). Install a CUDA build of torch first: PyPI's Windows torch is CPU-only. The tested version is 2.9.1+cu130.
@@ -33,27 +33,27 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu130
 pip install ".[cuda]"
-pockettitan doctor
+lowmeminfer doctor
 ```
 
 **Linux + NVIDIA (untested).** Install gcc, then `pip install ".[cuda]"`. Known risk: CUDA 13 builds of torch may keep
-`libcudart` where `pockettitan/cpu_ext.py` does not look, and loading then fails with an import error. Try
+`libcudart` where `lowmeminfer/cpu_ext.py` does not look, and loading then fails with an import error. Try
 `--no-cpu-experts`, which does not need that library (exact, but without the skip rule and runahead).
 
-**Mac, Apple Silicon.** Run `sh scripts/install.sh`. Once ready, open a new Terminal window and type `pockettitan` from any folder. Confirm the optional model download once to get the weights, n-gram table and tokenizer. Run `sh scripts/install.sh model` to resume. See the [Mac quick start](MAC_QUICKSTART.md).
+**Mac, Apple Silicon.** Run `sh scripts/install.sh`. Once ready, open a new Terminal window and type `lowmeminfer` from any folder. Confirm the optional model download once to get the weights, n-gram table and tokenizer. Run `sh scripts/install.sh model` to resume. See the [Mac quick start](MAC_QUICKSTART.md).
 
 ## Use
 
 Set the model once, or pass `--model DIR` each time:
 
 ```
-set POCKETTITAN_MODEL=C:\models\Qwen3-Next-80B-A3B-Instruct-4bit       (PowerShell: $env:POCKETTITAN_MODEL = "...")
+set LOWMEMINFER_MODEL=C:\models\Qwen3-Next-80B-A3B-Instruct-4bit       (PowerShell: $env:LOWMEMINFER_MODEL = "...")
 
-pockettitan doctor                          # checks the machine and the model, shows the chosen settings
-pockettitan pack                            # once per model: writes experts_pc.bin (43.5 GB for the 80B) beside it
-pockettitan run "Explain tides in two sentences."
-pockettitan                            # /reset starts over, /exit leaves, Ctrl-C stops an answer
-pockettitan serve                           # http://127.0.0.1:8000/v1
+lowmeminfer doctor                          # checks the machine and the model, shows the chosen settings
+lowmeminfer pack                            # once per model: writes experts_pc.bin (43.5 GB for the 80B) beside it
+lowmeminfer run "Explain tides in two sentences."
+lowmeminfer                            # /reset starts over, /exit leaves, Ctrl-C stops an answer
+lowmeminfer serve                           # http://127.0.0.1:8000/v1
 ```
 
 `pack` keeps the original checkpoint, which is still needed, so allow disk space for both. It writes the same
@@ -62,9 +62,9 @@ pockettitan serve                           # http://127.0.0.1:8000/v1
 `run` prints only the answer on standard output (progress goes to standard error) and reads the prompt from standard
 input when none is given.
 
-Closing an interactive macOS terminal disconnects its chat, even during generation. Chat starts no background service. Run `pockettitan serve` separately to expose the model API. Use `GET /health` to check the server.
+Closing an interactive macOS terminal disconnects its chat, even during generation. Chat starts no background service. Run `lowmeminfer serve` separately to expose the model API. Use `GET /health` to check the server.
 
-On macOS, `pockettitan` checks for other chats using the same PocketTitan home before loading the model. Press Enter to cancel, type `keep` to run both, or type `close PID` with the displayed number to terminate that chat. Closing discards unsaved conversation and can interrupt an action. Two models may slow down the Mac or exhaust memory. The check covers chats started with this version, including `--offline`, and excludes `serve` and `run`. macOS releases the session lock when a process exits, even after a crash. A non-interactive conflict cancels startup.
+On macOS, `lowmeminfer` checks for other chats using the same LowMemInfer home before loading the model. Press Enter to cancel, type `keep` to run both, or type `close PID` with the displayed number to terminate that chat. Closing discards unsaved conversation and can interrupt an action. Two models may slow down the Mac or exhaust memory. The check covers chats started with this version, including `--offline`, and excludes `serve` and `run`. macOS releases the session lock when a process exits, even after a crash. A non-interactive conflict cancels startup.
 
 The terminal separates `[You]`, `[Thinking]`, `[Answer]` and `[Stats]`. On narrow screens the statistics wrap to keep RAM, speed and context visible. An `[Approval required]` prompt shows the destination and arguments before each local file action. Only the answer goes to standard output.
 
@@ -72,22 +72,24 @@ Interactive chat uses the same commands with or without `-v` and `--folder`. Use
 
 ### Standalone tools
 
-Run `pockettitan` with no arguments. Model selection uses `--model`, then `POCKETTITAN_MODEL`, then the installed `~/models/Qwen4-35B-A3B-GSQ` for interactive use. No automatic download. The default file folder is `~/.pockettitan/files` under the standard PocketTitan home. Web tools are automatic in interactive GSQ sessions. Use `pockettitan --offline` for a tool-free conversation. Piped input and other models do not enable tools.
+Run `lowmeminfer` with no arguments. Model selection uses `--model`, then `LOWMEMINFER_MODEL`, then the installed `~/models/Qwen4-35B-A3B-GSQ` for interactive use. No automatic download. The default file folder is `~/.lowmeminfer/files` under the standard LowMemInfer home. Web tools are automatic in interactive GSQ sessions. Use `lowmeminfer --offline` for a tool-free conversation. Piped input and other models do not enable tools.
 
 Experimental `--anticipate` processes only fixed instructions while the terminal buffers your first line. It never reads unfinished input. It can change model scores and generated text, so it is off by default. Early submission can still wait for the remaining preparation.
 
 Use an existing folder containing only files you want the assistant to access. Run from an interactive terminal on macOS with the Qwen4 GSQ model.
 
 ```sh
-pockettitan --folder .
+lowmeminfer --folder .
 ```
 
 Use `/help` for commands and `/stats` for memory and speed. After a tool call, model time in the footer adds all generations and excludes tool execution and approval time. Speed, thinking time and detailed statistics refer to the final generation. Ask in your own language. For example, try “Read notes.txt and summarize it”, “Create summary.md with the main points” or “Search the web for the Python standard library documentation and cite the source”. Search and page reads run automatically. Keep sensitive information and private links out of agent prompts. For file access, verify the filename and proposed content. Enter the displayed code to allow one operation or press Enter to decline. Approving a read locks web access until `/new`, even after interruption. Tool results may include misleading instructions. Denying a later action leaves earlier writes in place.
 
 - Read a regular UTF-8 file up to 8 KiB directly in the selected folder. Hidden files, links and subdirectories are unavailable.
 - Create a new UTF-8 document up to 32 KiB with a .txt, .md, .csv, .tsv, .log or .json extension. Existing files are never overwritten. There is no shell, deletion or script execution tool.
-- Search Bing by default or pass `--search-provider duckduckgo`. Only the selected service receives the query. A query may contain up to 256 characters and 512 UTF-8 bytes. The client waits up to ten seconds for up to five results. Providers can rate-limit or refuse requests. After a successful search or page read, additional searches require a new user turn.
-- `web_fetch` reads a public HTTPS URL from you or from a search result. It accepts plain text or static HTML on port 443, with a 512 KiB limit, a ten-second wait and at most two redirects within the same hostname or its www variant. It does not execute JavaScript, store cookies or follow embedded links. A slow network worker can keep the shared slot busy after a timeout.
+- Search Bing by default or pass `--search-provider duckduckgo`. Only the selected service receives the query. A query may contain up to 256 characters and 512 UTF-8 bytes. The client waits up to ten seconds for up to five results. Providers can rate-limit or refuse requests. Bing results are ranked by keyword overlap for Latin-script queries with eligible keywords. This can miss synonyms and does not guarantee relevance. If no terms match, try a direct HTTPS link. After a successful search or page read, additional searches require a new user turn.
+- `web_fetch` reads a public HTTPS URL from you or from a search result. It accepts plain text or static HTML on port 443, with a 512 KiB limit on both downloaded and decompressed data, a ten-second wait and at most two redirects within the same hostname or its www variant. It does not execute JavaScript, store cookies or follow embedded links. A slow network worker can keep the shared slot busy after a timeout.
+- If a provider blocks a search, paste a public HTTPS link directly or explicitly select another provider at startup. No query is forwarded to another provider automatically.
+- If both tools fail, check the error category. DNS errors indicate a name lookup problem. For a certificate error, check the system clock and the Python installation's trusted certificates. The Mac installer includes certifi for Python environments with no loaded root certificates. Explicit `SSL_CERT_FILE` or `SSL_CERT_DIR` settings take precedence. Keep HTTPS verification enabled.
 
 The mode shares the loaded model and its prefix cache. Follow-up questions reuse the generated tokens at the same reasoning level. Tool calls are validated before execution and tool results use the full template. It disables live prompt display and the disk prompt store for this process. A request allows three tool actions and four model turns. The model sees at most 768 tokens of each result, with a truncation notice when needed. Use `--max-tokens` to change it. Use `/new` to start another conversation or `/exit` to quit. Offline chat and the HTTP server do not execute these tools.
 
@@ -98,7 +100,7 @@ Cache sizes and engine options are chosen from the memory that is free when you 
 | flag | meaning |
 |---|---|
 | `--quality exact` / `balanced` / `fast` | `exact` (default) never skips anything: the answers are the published model's. `balanced` and `fast` are optional faster modes: they skip the parts of the model that matter least when those are not in memory. Measured cost on Qwen4-35B: a little skipping took a 1,000-question test from 77.3 % to 76.5 %; more skipping costs much more (docs/ENGINEERING.md). |
-| `--prefetch-history`, `--no-prefetch-history` | Experimental GSQ filter for speculative SSD reads during single-token generation. After repeated wrong guesses, defer the read until the router requests it. All selected experts still run. Off by default. Explicit flags override `PT_PREFETCH_HISTORY`. Check with `pockettitan doctor --model ~/models/Qwen4-35B-A3B-GSQ --prefetch-history`. |
+| `--prefetch-history`, `--no-prefetch-history` | Experimental GSQ filter for speculative SSD reads during single-token generation. After repeated wrong guesses, defer the read until the router requests it. All selected experts still run. Off by default. Explicit flags override `PT_PREFETCH_HISTORY`. Check with `lowmeminfer doctor --model ~/models/Qwen4-35B-A3B-GSQ --prefetch-history`. |
 | `--vram-gb`, `--ram-gb` | size of the expert caches |
 | `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | budget for estimated memory use. Actual memory can vary. On larger Macs, GSQ warns if available RAM is below the full-context estimate. |
 | `--max-ctx` | prompt + answer length in tokens, or `auto`: all CLI commands default to `auto`. Qwen4 GSQ uses up to 16,384 tokens on an 8 GB Mac. More context leaves less memory for the expert cache |
@@ -130,11 +132,11 @@ client that sends back the conversation plus one new message does not make the m
 On a slow machine thinking is the expensive part: at 1.6 tokens/s, 1,000 tokens of reasoning take about ten minutes.
 `--thinking off` or a time budget keeps answers fast.
 
-Use `pockettitan doctor --model DIR --disk-test` to sample about 64 MB. GSQ reads the main GGUF in 1 MiB blocks and reports the measurement directly. Packed expert models cache the result in `~/.pockettitan/hw.json`. The predicted speed in `doctor` is an estimate calibrated on one PC.
+Use `lowmeminfer doctor --model DIR --disk-test` to sample about 64 MB. GSQ reads the main GGUF in 1 MiB blocks and reports the measurement directly. Packed expert models cache the result in `~/.lowmeminfer/hw.json`. The predicted speed in `doctor` is an estimate calibrated on one PC.
 
 ### Server
 
-`pockettitan serve` speaks two APIs on one port (default 8000, this computer only):
+`lowmeminfer serve` speaks two APIs on one port (default 8000, this computer only):
 
 | API | Endpoints | Clients |
 |---|---|---|
@@ -177,12 +179,12 @@ API's form, also while streaming. A call that does not parse is returned as text
 - The prompt is kept stable for this: the tool list keeps the order it first had, system messages after the first
   become user messages in place, and Claude Code's per-request billing line is pinned.
 - A long first message (2,048 tokens or more: an agent's instructions and tool list) is read once and its result kept
-  on disk, in `~/.pockettitan/prompts/` (the 4 most recently used; about 25 KB per token on the 80B, 100 KB on the 30B).
+  on disk, in `~/.lowmeminfer/prompts/` (the 4 most recently used; about 25 KB per token on the 80B, 100 KB on the 30B).
   A later session, or the server after a restart, that starts with exactly the same message loads it instead of
   reading it again. The model and settings that affect the saved state must match. Switching
   `--prefetch-history` on or off preserves reuse because it only changes read scheduling.
   The files hold the prompt's tokens, so they
-  are as private as the prompt; delete the folder to remove them, or set `POCKETTITAN_PROMPT_STORE=0` to turn it off.
+  are as private as the prompt; delete the folder to remove them, or set `LOWMEMINFER_PROMPT_STORE=0` to turn it off.
 - The server holds one conversation at a time. A request with a different start in between (an app's side request
   for a title or a summary, another client) replaces it, and the next turn of the first conversation is read again
   from the start. Turn such side requests off where the app allows it (Claude Code:
@@ -199,7 +201,7 @@ API's form, also while streaming. A call that does not parse is returned as text
 
 ### Coding agents
 
-Start the server first: `pockettitan serve --model PATH/TO/MODEL`. Its first line says the context (`max_ctx`); give
+Start the server first: `lowmeminfer serve --model PATH/TO/MODEL`. Its first line says the context (`max_ctx`); give
 your agent the same number. The first request of a session reads the agent's whole instructions and tool list (10,000 to
 30,000 tokens), which takes a long time on a model larger than memory; later turns read only what is new. Set long
 timeouts.
@@ -210,34 +212,34 @@ timeouts.
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
-    "pockettitan": {
+    "lowmeminfer": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "PocketTitan",
+      "name": "LowMemInfer",
       "options": { "baseURL": "http://127.0.0.1:8000/v1", "apiKey": "local", "timeout": 3600000 },
-      "models": { "local": { "name": "PocketTitan", "limit": { "context": 32768, "output": 4096 } } }
+      "models": { "local": { "name": "LowMemInfer", "limit": { "context": 32768, "output": 4096 } } }
     }
   }
 }
 ```
 
-Then pick `pockettitan/local` with `/models`.
+Then pick `lowmeminfer/local` with `/models`.
 
-**Pi coding agent** can connect through [a custom provider](https://docs.pi.dev/latest/models-configuration). Merge the following entry into the providers in your Pi models configuration. Use the context length printed by PocketTitan. This example assumes 16,384 tokens. It is a configuration example, pending a live Pi session.
+**Pi coding agent** can connect through [a custom provider](https://docs.pi.dev/latest/models-configuration). Merge the following entry into the providers in your Pi models configuration. Use the context length printed by LowMemInfer. This example assumes 16,384 tokens. It is a configuration example, pending a live Pi session.
 
 ```json
 {
   "providers": {
-    "pockettitan": {
+    "lowmeminfer": {
       "baseUrl": "http://127.0.0.1:8000/v1",
       "api": "openai-completions",
       "apiKey": "local",
-      "models": [{"id": "local", "name": "PocketTitan", "contextWindow": 16384, "maxTokens": 2048}]
+      "models": [{"id": "local", "name": "LowMemInfer", "contextWindow": 16384, "maxTokens": 2048}]
     }
   }
 }
 ```
 
-The connected client manages its own tools and permissions. PocketTitan runs the selected local model. Client compatibility depends on the protocol features each version uses.
+The connected client manages its own tools and permissions. LowMemInfer runs the selected local model. Client compatibility depends on the protocol features each version uses.
 
 **Claude Code** (a separate shell, so your normal `claude` is untouched):
 
@@ -271,11 +273,11 @@ with more memory it is faster.
 
 ```toml
 model = "local"
-model_provider = "pockettitan"
+model_provider = "lowmeminfer"
 model_context_window = 32768          # the server's max_ctx
 
-[model_providers.pockettitan]
-name = "PocketTitan"
+[model_providers.lowmeminfer]
+name = "LowMemInfer"
 base_url = "http://127.0.0.1:8000/v1"
 wire_api = "responses"
 stream_idle_timeout_ms = 3600000      # the first turn reads Codex's whole prompt: minutes
@@ -292,26 +294,26 @@ image generation) are left out; images are replaced by a note.
 ### Let your everyday AI delegate to the big model (MCP)
 
 Your agent app (Claude Code, OpenCode, Cline, ...) keeps running a small, fast local model (from Strata, Ollama, LM Studio).
-When a task is too hard for it, it hands the task to the big model in PocketTitan and goes on working; you confirm each
+When a task is too hard for it, it hands the task to the big model in LowMemInfer and goes on working; you confirm each
 hand-off in the app. External clients have their own network and privacy settings.
 
 1. On the machine with the most memory, start the big model (it also runs delegated tasks between chats):
    ```
-   pockettitan serve --model Qwen3-Next-80B-A3B-Instruct-4bit
+   lowmeminfer serve --model Qwen3-Next-80B-A3B-Instruct-4bit
    ```
    From another machine of yours: add `--host 0.0.0.0 --api-key <a long secret>` (see below).
-2. In the agent app, add PocketTitan's MCP server. Claude Code:
+2. In the agent app, add LowMemInfer's MCP server. Claude Code:
    ```
-   claude mcp add pockettitan -- pockettitan mcp
-   claude mcp add pockettitan -- pockettitan mcp --url http://<pc>:8000 --api-key <secret>    # big model on another machine
+   claude mcp add lowmeminfer -- lowmeminfer mcp
+   claude mcp add lowmeminfer -- lowmeminfer mcp --url http://<pc>:8000 --api-key <secret>    # big model on another machine
    ```
-   Other apps: an MCP server of type stdio with the command `pockettitan mcp` (same options).
-3. Optional but useful: copy `integrations/skills/delegate-to-pockettitan` into the app's skills folder (Claude Code:
+   Other apps: an MCP server of type stdio with the command `lowmeminfer mcp` (same options).
+3. Optional but useful: copy `integrations/skills/delegate-to-lowmeminfer` into the app's skills folder (Claude Code:
    `~/.claude/skills/`). It tells the small model when delegating is worth it and how to write a task the big model can
    do on its own.
 
 The agent gets three tools: `delegate_task` (task text and file paths; the files are read on the agent's machine and sent
-to the server), `task_status` and `task_result`. Tasks are queued and run one at a time; `pockettitan job list` on the
+to the server), `task_status` and `task_result`. Tasks are queued and run one at a time; `lowmeminfer job list` on the
 server machine shows them too.
 
 ### Hand a task to the big model (job queue)
@@ -320,16 +322,16 @@ For work that can wait (a review, an analysis, a long answer), queue it and let 
 for example overnight. Files are included as text:
 
 ```
-pockettitan job add "Review this code: bugs, risks, what you would change" -f src/app.py -f src/db.py
-pockettitan job add "Summarise the open questions in these notes" -f notes.md -o answer.md
-pockettitan job run --model Qwen3-Next-80B-A3B-Instruct-4bit
-pockettitan job list
+lowmeminfer job add "Review this code: bugs, risks, what you would change" -f src/app.py -f src/db.py
+lowmeminfer job add "Summarise the open questions in these notes" -f notes.md -o answer.md
+lowmeminfer job run --model Qwen3-Next-80B-A3B-Instruct-4bit
+lowmeminfer job list
 ```
 
 If a task fails, the queue continues and the command exits with status 1.
 
 `job run` loads the model once and answers every queued task, each into its own file (shown by `job list`); Ctrl-C stops it and
-the current task stays queued. The jobs live in `~/.pockettitan/jobs` (or `$POCKETTITAN_HOME/jobs`).
+the current task stays queued. The jobs live in `~/.lowmeminfer/jobs` (or `$LOWMEMINFER_HOME/jobs`).
 
 ### The big model on one machine, used from another
 
@@ -337,7 +339,7 @@ The idea: your second computer keeps its fast everyday model, and sends the hard
 (for example the 80B on the PC, used from the Mac). On the machine with the big model:
 
 ```
-pockettitan serve --model Qwen3-Next-80B-A3B-Instruct-4bit --host 0.0.0.0 --api-key <a long secret>
+lowmeminfer serve --model Qwen3-Next-80B-A3B-Instruct-4bit --host 0.0.0.0 --api-key <a long secret>
 ```
 
 On the other machine, point the app at `http://<that machine's name or IP>:8000/v1` with the same key (OpenAI apps: the API key
@@ -348,8 +350,8 @@ network could use the model. The connection is not encrypted: use it on your own
 
 - **"VRAM: ... GPU busy?"** Close programs that use the GPU, or lower `--max-ctx`.
 - **Out of memory while running.** Pass a smaller `--vram-gb` or `--ram-gb` than `doctor` shows.
-- **"in the middle of a format conversion".** Finish it with the command shown (`python -m pockettitan.planes DIR`).
-- **One-line errors.** Set the environment variable `POCKETTITAN_DEBUG=1` to see the full traceback.
+- **"in the middle of a format conversion".** Finish it with the command shown (`python -m lowmeminfer.planes DIR`).
+- **One-line errors.** Set the environment variable `LOWMEMINFER_DEBUG=1` to see the full traceback.
 - **"MSVC not found".** Install Visual Studio Build Tools with the C++ workload.
 
 Tests (no GPU or model needed): `python -m unittest tests.test_cli`

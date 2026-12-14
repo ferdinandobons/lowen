@@ -13,7 +13,7 @@ from scripts.install_command import BIN, LINE, install
 class CommandTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="fake home ")))
-        self.cli = self.home / "project directory/.venv/bin/pockettitan"
+        self.cli = self.home / "project directory/.venv/bin/lowmeminfer"
         self.cli.parent.mkdir(parents=True)
         self.cli.write_text('#!/bin/sh\necho "tested $1"\n')
         self.cli.chmod(0o755)
@@ -30,13 +30,13 @@ class CommandTest(unittest.TestCase):
                     install(self.cli, self.home, shell)
                 self.assertEqual(rc.read_text().count(LINE), 1)
                 result = subprocess.check_output([shell, "-f" if shell=="zsh" else "--norc",
-                    "-c", 'source "$1" && test "$ORIGINAL" = kept && pockettitan --version',
+                    "-c", 'source "$1" && test "$ORIGINAL" = kept && lowmeminfer --version',
                     shell, str(rc)], env={"HOME":str(self.home), "PATH":"/usr/bin:/bin"}, cwd="/", text=True)
                 self.assertEqual(result.strip(), "tested --version")
 
     def test_preserve_other_command(self):
         self.bin.mkdir(parents=True)
-        target = self.bin / "pockettitan"
+        target = self.bin / "lowmeminfer"
         target.write_text("custom")
         with self.assertRaises(OSError):
             install(self.cli, self.home, "zsh")
@@ -54,7 +54,7 @@ class CommandTest(unittest.TestCase):
         import contextlib
         import io
         from unittest.mock import patch
-        old = self.home / "pockettitan"
+        old = self.home / "lowmeminfer"
         old.write_text("custom")
         old.chmod(0o755)
         with patch.dict(os.environ, PATH=str(self.home)), contextlib.redirect_stdout(io.StringIO()) as out:

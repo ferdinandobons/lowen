@@ -7,8 +7,8 @@ import unittest
 from threading import Event
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from pockettitan import fast_mlx
-from pockettitan.gguf_experts import GGUFExperts, MultiFuture
+from lowmeminfer import fast_mlx
+from lowmeminfer.gguf_experts import GGUFExperts, MultiFuture
 
 
 class FakeFut:
@@ -38,7 +38,7 @@ class B1MultiPartRead(unittest.TestCase):
     def test_queued_writer_retains_slot_even_when_submit_raises(self):
         import gc
         import weakref
-        from pockettitan.core.blobio import BlobFile
+        from lowmeminfer.core.blobio import BlobFile
 
         class Buffer:
             ctypes = types.SimpleNamespace(data=1)

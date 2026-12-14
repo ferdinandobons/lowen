@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 try:
     import mlx.core as mx
-    from pockettitan.fast_mlx import MacEngine
+    from lowmeminfer.fast_mlx import MacEngine
 except ImportError:
     MacEngine = None
 

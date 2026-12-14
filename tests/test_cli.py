@@ -21,7 +21,7 @@ import threading
 import time
 import types
 import unittest
-from pockettitan import promptstore
+from lowmeminfer import promptstore
 from pathlib import Path
 from unittest import mock
 
@@ -29,9 +29,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pockettitan import autoconfig as ac  # noqa: E402
-from pockettitan import agentapi, cli  # noqa: E402
-from pockettitan import generate as g  # noqa: E402
+from lowmeminfer import autoconfig as ac  # noqa: E402
+from lowmeminfer import agentapi, cli  # noqa: E402
+from lowmeminfer import generate as g  # noqa: E402
 
 EOS, END = 256, 257  # byte-level vocabulary plus two special tokens
 
@@ -484,7 +484,7 @@ class DeviceSampling(unittest.TestCase):
     def test_same_draws_as_host(self):
         import random
         import torch
-        from pockettitan import generate as g
+        from lowmeminfer import generate as g
         x = torch.randn(5000, generator=torch.Generator().manual_seed(1)) * 3
         for s in (g.Sampling(0.7, 0.8, 20), g.Sampling(0.6, 0.95, 0), g.Sampling(1.0, 1.0, 0), g.Sampling(0.7, 0.999999, 0)):
             for i in range(30):
@@ -569,13 +569,13 @@ class Checks(Temp):
         make_model(self.d)
         lay = json.loads((self.d / "experts_pc.json").read_text())
         for fmt, to, word in (("pc-blob-v1", None, None), ("pc-blob-v2", None, None), ("pc-blob-v9", None, "unknown format"),
-                              ("converting", "pc-blob-v2", "python -m pockettitan.planes"),
+                              ("converting", "pc-blob-v2", "python -m lowmeminfer.planes"),
                               ("converting", "pc-blob-v1", "--back")):
             (self.d / "experts_pc.json").write_text(json.dumps(dict(lay, format=fmt, to=to)))
             u = g.check_model(self.d)["unpacked"]
             self.assertIsNone(u) if word is None else self.assertIn(word, u)
             if fmt == "converting":
-                self.assertNotIn("pockettitan pack", u)
+                self.assertNotIn("lowmeminfer pack", u)
 
     def test_own_sizes_must_respect_own_budget(self):
         for o in (dict(budget_gb=8, vram_gb=5.0), dict(budget_gb=8, vram_gb=5.0, ram_gb=5.0),
@@ -637,14 +637,14 @@ class Commands(Temp):
         return rc, out.getvalue(), err.getvalue()
 
     def test_help_and_doctor_import_nothing_heavy(self):
-        code = ("import sys, pockettitan.cli as c\nfrom pockettitan import generate as g\n"
+        code = ("import sys, lowmeminfer.cli as c\nfrom lowmeminfer import generate as g\n"
                 "for m in ('torch','triton','transformers','numpy','psutil','mlx'): sys.modules[m] = None\n"
                 "g.find_spec = lambda n: None\n"
                 "g.ac.probe_gpu = lambda: dict(kind='none', name='', free_gb=0, total_gb=0, count=0, source='none')\n"
                 "try: c.main(['serve', '--help'])\nexcept SystemExit as e: assert e.code == 0\n"
                 "sys.exit(10 + c.main(['doctor']))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT,
-                           env={**__import__("os").environ, "POCKETTITAN_MODEL": ""})
+                           env={**__import__("os").environ, "LOWMEMINFER_MODEL": ""})
         self.assertEqual(r.returncode, 11, r.stderr)
         self.assertIn("NOT ready", r.stdout)
 
@@ -652,7 +652,7 @@ class Commands(Temp):
         for c in ([], ["doctor"], ["pack"], ["run"], ["serve"]):
             rc, out, _ = self.main(*c, "--help")
             self.assertEqual(rc, 0)
-            self.assertIn("usage: pockettitan", out)
+            self.assertIn("usage: lowmeminfer", out)
         self.assertEqual(self.main()[0], 2)
 
     def test_bad_flags(self):
@@ -661,7 +661,7 @@ class Commands(Temp):
             self.assertEqual(self.main("run", "-m", "x", *f, "hi")[0], 2, f)
 
     def test_missing_model(self):
-        with mock.patch.dict("os.environ", {"POCKETTITAN_MODEL": ""}):
+        with mock.patch.dict("os.environ", {"LOWMEMINFER_MODEL": ""}):
             for c in (["run", "hi"], ["pack"], ["serve"], []):
                 rc, _, err = self.main(*c)
                 self.assertEqual(rc, 2)
@@ -682,7 +682,7 @@ class Commands(Temp):
         (self.d / "experts_pc.bin").unlink()
         rc, out, _ = self.doctor("-m", str(self.d))
         self.assertEqual(rc, 1)
-        self.assertIn("pockettitan pack", out)
+        self.assertIn("lowmeminfer pack", out)
 
     def test_gsq_doctor_text_json_and_disk(self):
         gsq = {"gguf": "example.gguf"}
@@ -771,9 +771,9 @@ class Commands(Temp):
         self.assertIn("no config.json", out)
 
     def pack(self, fn, *argv):
-        mod = types.ModuleType("pockettitan.pack_pc")
+        mod = types.ModuleType("lowmeminfer.pack_pc")
         mod.main = fn
-        with mock.patch.dict(sys.modules, {"pockettitan.pack_pc": mod}), \
+        with mock.patch.dict(sys.modules, {"lowmeminfer.pack_pc": mod}), \
                 mock.patch.object(cli.platform, "system", lambda: "Windows"):
             return self.main("pack", "-m", str(self.d), *argv)
 
@@ -855,8 +855,8 @@ class Commands(Temp):
         never = mock.Mock(side_effect=AssertionError)
         rc, _, err = self.pack(never)
         self.assertEqual(rc, 2)
-        self.assertIn("pockettitan.planes", err)
-        from pockettitan.planes import _lock
+        self.assertIn("lowmeminfer.planes", err)
+        from lowmeminfer.planes import _lock
         with _lock(self.d / "experts_pc.lock"):
             rc, _, err = self.pack(never, "--force")
         self.assertEqual(rc, 2)
@@ -883,9 +883,9 @@ class Commands(Temp):
             eb = g.blob_bytes(dict(CFG, model_type="qwen3_moe"))
             Path(dst).write_bytes(bytes(32 * eb))
             Path(dst).with_suffix(".json").write_text(json.dumps(dict(LAY, blob_bytes=eb)))
-        mod = types.ModuleType("pockettitan.pack_pc")
+        mod = types.ModuleType("lowmeminfer.pack_pc")
         mod.main = good
-        with mock.patch.dict(sys.modules, {"pockettitan.pack_pc": mod}),                 mock.patch.object(cli.platform, "system", lambda: "Darwin"),                 mock.patch.object(cli.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=1e12)):
+        with mock.patch.dict(sys.modules, {"lowmeminfer.pack_pc": mod}),                 mock.patch.object(cli.platform, "system", lambda: "Darwin"),                 mock.patch.object(cli.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=1e12)):
             rc, out, err = self.main("pack", "-m", str(self.d))
             self.assertEqual(rc, 0, err)
             self.assertEqual(done, [self.d])
@@ -907,7 +907,7 @@ class Commands(Temp):
         self.addCleanup(shutil.rmtree, home, True)
         src = home / "code.py"
         src.write_text("def f(): return 1" + chr(10), encoding="utf-8")
-        with mock.patch.dict(os.environ, {"POCKETTITAN_HOME": str(home)}):
+        with mock.patch.dict(os.environ, {"LOWMEMINFER_HOME": str(home)}):
             rc, out, _ = self.main("job", "add", "review", "this", "-f", str(src))
             self.assertEqual(rc, 0)
             self.assertIn("queued", out)
@@ -929,7 +929,7 @@ class Commands(Temp):
             self.assertIn("failed", self.main("job", "list")[1])
             self.assertFalse((home / "jobs" / "run.lock").exists())
             self.assertEqual(self.main("job", "add", "t", "-o", str(home / "nope" / "a.md"))[0], 2)
-            from pockettitan import jobs as J
+            from lowmeminfer import jobs as J
             d = J.jobs_dir()
             j = J.new(d, "cut off", [])
             j["status"] = "running"  # a crash left it running, and an empty lock file behind
@@ -1042,26 +1042,26 @@ class Commands(Temp):
     def test_load_errors_are_one_line(self):
         class OutOfMemoryError(RuntimeError):
             pass
-        tf, torch, fn = (types.ModuleType(n) for n in ("transformers", "torch", "pockettitan.fast_next"))
+        tf, torch, fn = (types.ModuleType(n) for n in ("transformers", "torch", "lowmeminfer.fast_next"))
         tf.AutoTokenizer = types.SimpleNamespace(from_pretrained=lambda p: types.SimpleNamespace(chat_template="x"))
         torch.cuda = types.SimpleNamespace(is_available=lambda: True)
         m = g.check_model(make_model(self.d))
         for e, word in ((OutOfMemoryError("CUDA out of memory"), "--vram-gb"), (OSError("disk"), "disk"),
                         (RuntimeError("build failed:\nx\ny"), "build failed: x y"), (AssertionError(), "AssertionError")):
             fn.make_engine = mock.Mock(side_effect=e)
-            with mock.patch.dict(sys.modules, {"transformers": tf, "torch": torch, "pockettitan.fast_next": fn}), \
+            with mock.patch.dict(sys.modules, {"transformers": tf, "torch": torch, "lowmeminfer.fast_next": fn}), \
                     self.assertRaises(g.UserError) as c:
                 g.load(m, dict(engine="fast", max_ctx=512))
             self.assertIn(word, str(c.exception))
             self.assertNotIn("\n", str(c.exception))
 
     def test_load_sets_rewind_only_for_qwen3_moe(self):
-        tf, torch, fn = (types.ModuleType(n) for n in ("transformers", "torch", "pockettitan.fast_next"))
+        tf, torch, fn = (types.ModuleType(n) for n in ("transformers", "torch", "lowmeminfer.fast_next"))
         tf.AutoTokenizer = types.SimpleNamespace(from_pretrained=lambda p: types.SimpleNamespace(chat_template="x"))
         torch.cuda = types.SimpleNamespace(is_available=lambda: True)
         eng = types.SimpleNamespace(pos=9, route_log=[1])
         fn.make_engine = lambda p, **k: eng
-        with mock.patch.dict(sys.modules, {"transformers": tf, "torch": torch, "pockettitan.fast_next": fn}):
+        with mock.patch.dict(sys.modules, {"transformers": tf, "torch": torch, "lowmeminfer.fast_next": fn}):
             for mt in ("qwen3_next", "qwen3_moe"):
                 s = g.load(g.check_model(make_model(self.d, model_type=mt)), dict(engine="fast", max_ctx=512))
                 self.assertEqual(s.rewind is not None, mt == "qwen3_moe")
@@ -1132,10 +1132,10 @@ class ServerTest(unittest.TestCase):
         self.assertIn(word, json.loads(r[1])["error"]["message"])
 
     def test_jobs_api_and_mcp(self):
-        from pockettitan import jobs as J
+        from lowmeminfer import jobs as J
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home, True)
-        p = mock.patch.dict(os.environ, {"POCKETTITAN_HOME": str(home)})
+        p = mock.patch.dict(os.environ, {"LOWMEMINFER_HOME": str(home)})
         p.start()
         self.addCleanup(p.stop)
         self.start("the big answer")
@@ -1405,9 +1405,9 @@ class Packaging(unittest.TestCase):
     def test_c_source_is_packaged(self):
         import tomllib
         d = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(d["project"]["scripts"]["pockettitan"], "pockettitan.cli:main")
-        pats = d["tool"]["setuptools"]["package-data"]["pockettitan"]
-        self.assertTrue(any(list((ROOT / "pockettitan").glob(p)) for p in pats))
+        self.assertEqual(d["project"]["scripts"]["lowmeminfer"], "lowmeminfer.cli:main")
+        pats = d["tool"]["setuptools"]["package-data"]["lowmeminfer"]
+        self.assertTrue(any(list((ROOT / "lowmeminfer").glob(p)) for p in pats))
         self.assertEqual(d["project"]["dependencies"], [])
 
 
@@ -1421,7 +1421,7 @@ TOOLS = [{"type": "function", "function": {"name": "read", "parameters": {"type"
 
 
 class AgentParts(unittest.TestCase):
-    """pockettitan/agentapi.py: tool calls out of the text, Anthropic requests in."""
+    """lowmeminfer/agentapi.py: tool calls out of the text, Anthropic requests in."""
 
     def pieces(self, text, size):
         ts, out = agentapi.ToolStream({"read": {"properties": {"n": {"type": "integer"}, "s": {"type": "string"}}}}), []
@@ -1714,7 +1714,7 @@ class Recurrent(FakeEngine):
 
 
 class Saving(Recurrent):
-    """Recurrent plus the prefix files of pockettitan/promptstore.py (its state as JSON)."""
+    """Recurrent plus the prefix files of lowmeminfer/promptstore.py (its state as JSON)."""
 
     def prefix_bytes(self, n):
         return 100
@@ -1772,7 +1772,7 @@ class PromptStoreTest(unittest.TestCase):
             engine.prefill_chunk = 64
             return g._make_session(model, {**base, **overrides}, engine, self.session().tok, "mlx", 8192)
 
-        with mock.patch.dict(os.environ, POCKETTITAN_HOME=self.dir.name, POCKETTITAN_PROMPT_STORE="1"):
+        with mock.patch.dict(os.environ, LOWMEMINFER_HOME=self.dir.name, LOWMEMINFER_PROMPT_STORE="1"):
             collect(fresh(), self.prompt())
             for enabled in (False, True):
                 with self.subTest(enabled=enabled):

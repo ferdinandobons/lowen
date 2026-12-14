@@ -1,14 +1,18 @@
-<p align="center"><img src="docs/brand/logo2d_1_lockup.png" alt="PocketTitan" width="440"></p>
-
-<h3 align="center">Big AI models on an 8 GB Mac.<br>No skipped experts, no extra quantization, no shortcuts.</h3>
-
 <p align="center">
-PocketTitan is an open-source inference engine for Apple Silicon, built with MLX and custom Metal kernels.<br>
-It runs Qwen4-35B-A3B on an 8 GB Mac by streaming experts from the SSD. The model files take up 36.81 GB on disk.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lowmeminfer/lowmeminfer-dark.svg">
+    <img src="docs/brand/lowmeminfer/lowmeminfer-light.svg" alt="LowMemInfer" width="420">
+  </picture>
 </p>
 
+<h3 align="center">Run large models on Macs with limited RAM</h3>
+
+<p align="center">Qwen4-35B on an 8 GB MacBook Air M2 with MLX and Metal.</p>
+
 <p align="center">
-<a href="https://github.com/ferdinandobons/pockettitan/releases/tag/v0.4.0"><b>Latest pre-release · v0.4.0</b></a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#quick-start"><b>Quick start</b></a> · <a href="#no-shortcuts">No shortcuts</a> · <a href="#why-not-just-a-small-model">Why not a small model?</a> · <a href="#fast-or-exact-every-engine-chooses">Fast or exact</a> · <a href="#use-it-from-apps">Use it from apps</a> · <a href="#results-in-detail">Results</a> · <a href="#how-it-works">How it works</a> · <a href="#faq">FAQ</a>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#results-in-detail">Benchmarks</a> ·
+  <a href="#how-it-works">How it works</a>
 </p>
 
 | Test machine | RAM during generation | Decode speed | MMLU (1,000 questions) |
@@ -21,36 +25,38 @@ It runs Qwen4-35B-A3B on an 8 GB Mac by streaming experts from the SSD. The mode
 
 ## Quick start
 
+LowMemInfer streams experts from the SSD without further quantizing the weights. The Qwen4-35B-A3B model files occupy 36.81 GB on disk. See the [changelog](CHANGELOG.md) for version history.
+
 You need an **Apple Silicon Mac** (M1 or newer), Git and [Python 3.12 or newer](https://www.python.org/downloads/). The first model download needs **40 GB of free space** after installation. If you already have the model, you can reuse it.
 
-### 1. Install PocketTitan
+### 1. Install LowMemInfer
 
-Choose one method. Both keep Python dependencies inside the project and register only the `pockettitan` command for your user account. Keep the project folder in place. The installer adds one PATH line to your zsh or Bash login profile.
+Choose one method. Both keep Python dependencies inside the project and register only the `lowmeminfer` command for your user account. Keep the project folder in place. The installer adds one PATH line to your zsh or Bash login profile.
 
 **With an AI assistant** · Copy this prompt into Codex, Claude Code or Cursor on your Mac.
 
 ```text
-Install PocketTitan on my Mac from https://github.com/ferdinandobons/pockettitan.
+Install LowMemInfer on my Mac from https://github.com/ferdinandobons/lowmeminfer.
 Reuse my checkout and model files if available. Follow AGENTS.md.
 Check disk space and ask before downloading Qwen4 and its n-gram table
 from Hugging Face (ISTA-DASLab, about 37 GB including tokenizer files).
 After I agree, use sh scripts/install.sh --download-model.
-Verify the model with doctor and check that pockettitan works in a new
+Verify the model with doctor and check that lowmeminfer works in a new
 Terminal window outside the project. Tell me how to start a chat.
 ```
 
 **Manually** · Open Terminal and run this once. Type **y** to download the weights, n-gram table and tokenizer together. Press Enter to skip. The installer checks existing models locally.
 
 ```sh
-git clone https://github.com/ferdinandobons/pockettitan.git ~/PocketTitan &&
-cd ~/PocketTitan &&
+git clone https://github.com/ferdinandobons/lowmeminfer.git ~/LowMemInfer &&
+cd ~/LowMemInfer &&
 sh scripts/install.sh &&
-export PATH="$HOME/.local/share/pockettitan/bin:$PATH"
+export PATH="$HOME/.local/share/lowmeminfer/bin:$PATH"
 ```
 
 Skipped the download or lost your connection? Run `sh scripts/install.sh model` in the project folder to resume without reinstalling.
 
-Already cloned the repository? Run `sh scripts/install.sh` from your existing project folder and use that folder in place of `~/PocketTitan` below. If installation stops before printing a result, fix the reported error and run the installer again.
+Already cloned the repository? Run `sh scripts/install.sh` from your existing project folder and use that folder in place of `~/LowMemInfer` below. If installation stops before printing a result, fix the reported error and run the installer again.
 
 ### 2. Check whether the model is ready
 
@@ -68,26 +74,26 @@ Look for the `result` line in the installer output. By default the installer loo
 Skip the download. Set the path to the folder containing `config.json` and `gsq.json` in your Terminal window. Replace the example path with yours and repeat the `export` line in each new window.
 
 ```sh
-export POCKETTITAN_MODEL="/path/to/model-folder"
-.venv/bin/pockettitan doctor --model "$POCKETTITAN_MODEL"
+export LOWMEMINFER_MODEL="/path/to/model-folder"
+.venv/bin/lowmeminfer doctor --model "$LOWMEMINFER_MODEL"
 ```
 
 </details>
 
-On larger Macs, `pockettitan doctor` warns when the estimated memory needed at full context exceeds available RAM. You can set a smaller memory budget without changing the model.
+On larger Macs, `lowmeminfer doctor` warns when the estimated memory needed at full context exceeds available RAM. You can set a smaller memory budget without changing the model.
 
 [Using a 16 GB Mac? Check the automatic cache settings and memory budget.](docs/MAC_QUICKSTART.md#can-i-use-a-16-gb-apple-silicon-mac)
 
 ### 3. Start a chat
 
-Standard chat can send searches to Bing and open public HTTPS pages automatically. Local file actions require approval. For a private chat without web or file tools, replace the last line with **`pockettitan --offline`**.
+Standard chat can send searches to Bing and open public HTTPS pages automatically. Local file actions require approval. For a private chat without web or file tools, replace the last line with **`lowmeminfer --offline`**.
 
-To try fewer speculative SSD reads during generation, use `pockettitan --prefetch-history` with Qwen4 GSQ. This experimental option is off by default. It leaves the model weights and expert selection unchanged. See [engine options](docs/USAGE.md).
+To try fewer speculative SSD reads during generation, use `lowmeminfer --prefetch-history` with Qwen4 GSQ. This experimental option is off by default. It leaves the model weights and expert selection unchanged. See [engine options](docs/USAGE.md).
 
 Once the check says `ready`, open Terminal in any folder and run this command. No environment activation is needed.
 
 ```sh
-pockettitan
+lowmeminfer
 ```
 
 When you see `[You]`, try **Explain why the sky is blue in two sentences.** Type `/stats` to see speed and memory, `/help` for commands or `/exit` to quit. The first reply can take longer while the model reads the prompt.
@@ -101,18 +107,18 @@ For an existing clean checkout on `main`, exit chat, stop any running server and
 ```sh
 git pull --ff-only
 sh scripts/install.sh
-.venv/bin/pockettitan --version
+.venv/bin/lowmeminfer --version
 ```
 
-If you are upgrading from v0.1.0, use `pockettitan` in place of `pockettitan chat`. The dashboard and `monitor` command have been removed. The local API server accepts larger connection bursts and still runs one generation at a time.
+If you are upgrading from v0.1.0, use `lowmeminfer` in place of `lowmeminfer chat`. The dashboard and `monitor` command have been removed. The local API server accepts larger connection bursts and still runs one generation at a time.
 
-To uninstall the package from this project environment, run `.venv/bin/python -m pip uninstall pockettitan`. To remove the shortcut, remove the `# PocketTitan` PATH line from your shell profile and the `~/.local/share/pockettitan/bin/pockettitan` symlink. This leaves the model files, project folder and your data in `~/.pockettitan` intact.
+To uninstall the package from this project environment, run `.venv/bin/python -m pip uninstall lowmeminfer`. To remove the shortcut, remove the `# LowMemInfer` PATH line from your shell profile and the `~/.local/share/lowmeminfer/bin/lowmeminfer` symlink. This leaves the model files, project folder and your data in `~/.lowmeminfer` intact.
 
-## What makes PocketTitan different
+## What makes LowMemInfer different
 
 On one MacBook Air M2 with 8 GB, two offline launches averaged **13.1 seconds to the input prompt**, compared with 24.6 seconds for two alternating runs with the previous loader. The new loader avoids decoding unused tokenizer metadata with gguf 0.19.0 and packs dense 4-bit and 8-bit values directly. Both versions used the same weights. System swap writes were higher in aggregate on the new loader runs. This comparison measures startup only.
 
-PocketTitan combines three techniques to run the published Qwen4 weights on an 8 GB Mac.
+LowMemInfer combines three techniques to run the published Qwen4 weights on an 8 GB Mac.
 
 - **Keep expert reads safe.** Pending SSD reads retain their destination buffers. If loading is interrupted, a completed buffer cannot be recycled twice on retry. Invalid expert frequency profiles are ignored.
 - **Read only the parts needed now.** The most frequently used experts stay in RAM. The engine starts likely SSD reads while the GPU works and gives confirmed requests priority. A wrong prediction costs time, never a skipped calculation.
@@ -125,7 +131,7 @@ In [experimental long-document tests](docs/ENGINEERING.md#long-document-tests), 
 
 The main file alone exceeds the Mac’s RAM. Here is what the exact GSQ path preserves when memory is tight.
 
-| Common shortcut | PocketTitan |
+| Common shortcut | LowMemInfer |
 |---|---|
 | Skip experts, or use fewer than the model asks for (lower top-k) | every routed expert is read and computed |
 | Swap a missing expert for a cached one, or guess its output | never: a missing expert is always read from the SSD |
@@ -133,7 +139,7 @@ The main file alone exceeds the Mac’s RAM. Here is what the exact GSQ path pre
 | Let results change when the cache is small | 1,000 of 1,000 MMLU answers and log-probabilities identical, to the last bit, at any cache size |
 
 **The proof:** the same file in llama.cpp, which reads it whole on a 32 GB machine, gives perplexity 7.22 and MMLU 80.0 %.
-PocketTitan on the 8 GB Mac gives 7.27 and 79.4 %. The small gap is number precision inside the two engines, not skipped
+LowMemInfer on the 8 GB Mac gives 7.27 and 79.4 %. The small gap is number precision inside the two engines, not skipped
 work (details in [Results](#results-in-detail)).
 
 **Where the speed comes from:** what is read, when, and how. The model's experts stay on the SSD; the ones used most stay
@@ -148,9 +154,9 @@ MMLU questions, same scoring, both in llama.cpp:
 | Model | Fits in 8 GB as is? | MMLU (1,000 questions) |
 |---|---|---|
 | Qwen3-8B (Q4_K_M, about 5 GB) | yes | 70.6 % |
-| **Qwen4-35B (GSQ IQ3_XXS, 36.81 GB including the table), with PocketTitan** | **no, so PocketTitan streams it** | **79.4 %** (llama.cpp on the same file: 80.0 %) |
+| **Qwen4-35B (GSQ IQ3_XXS, 36.81 GB including the table), with LowMemInfer** | **no, so LowMemInfer streams it** | **79.4 %** (llama.cpp on the same file: 80.0 %) |
 
-About 9 points more, in exchange for speed. Use a small model when you need fast chat. Use PocketTitan when the answer
+About 9 points more, in exchange for speed. Use a small model when you need fast chat. Use LowMemInfer when the answer
 matters more than the wait: jobs you start and come back to, coding agents working in the background, private documents
 that must stay on your Mac.
 
@@ -161,7 +167,7 @@ engine. Each one picks a trade-off.
 
 | Engine | Speed | Answers | Memory needed | Pick it when |
 |---|---|---|---|---|
-| **PocketTitan** | 5.3 tokens/s | **exact** | **8 GB Mac** | you want the full model on a small Mac |
+| **LowMemInfer** | 5.3 tokens/s | **exact** | **8 GB Mac** | you want the full model on a small Mac |
 | smol-metal | 12.4 tokens/s ¹ | approximate: skips or replaces missing parts | 8 GB Mac | speed matters more than exact answers |
 | Strata (Compact) | 6.65 tokens/s ² | approximate: a lighter model (89.3 % agreement ¹) | 8 GB PC with NVIDIA | Windows, speed first |
 | llama.cpp, mlx-lm | fast | exact | most of the model in memory | the model fits in your memory |
@@ -171,35 +177,35 @@ engine. Each one picks a trade-off.
 
 These figures span different machines, models and settings. A direct speed comparison requires the same hardware, weights and workload.
 
-We measured the effect of skipping experts inside PocketTitan. For each token, the model picks 8 experts and
+We measured the effect of skipping experts inside LowMemInfer. For each token, the model picks 8 experts and
 gives each one a weight. "Skipping" means: if an expert is not in memory and its weight is small, leave it out instead of
 reading it from the SSD. The bigger the cut-off, the more is skipped and the faster it goes.
 
 | What is skipped | Correct answers (MMLU, 1,000 questions) | Same answer as the full model |
 |---|---|---|
-| **nothing (PocketTitan)** | **77.3 %** | **100 %** |
+| **nothing (LowMemInfer)** | **77.3 %** | **100 %** |
 | experts with weight under 7 % | 76.5 % | 92 % |
 | experts with weight under 10 % | 69.9 % | 79 % |
 | experts with weight under 15 % | 30.9 % | 34 % |
 
 Measured on Qwen4-35B (MLX 4-bit version), with 15 % of the experts in memory. A little skipping costs almost nothing;
-more skipping, where the real speed-up is, makes quality fall fast. PocketTitan uses every selected expert in exact mode. Numerical differences between engines can still change an answer.
+more skipping, where the real speed-up is, makes quality fall fast. LowMemInfer uses every selected expert in exact mode. Numerical differences between engines can still change an answer.
 
 ## Is it for you?
 
 | Good fit | Not a good fit |
 |---|---|
 | You have an 8 GB Apple Silicon Mac and want a strong model that runs fully offline | You want fast chat: a small model that fits in memory answers much faster |
-| You want local-only chat with `pockettitan --offline` | Your Mac has enough memory for the whole model: an in-memory engine (llama.cpp, mlx-lm, ds4) is faster |
+| You want local-only chat with `lowmeminfer --offline` | Your Mac has enough memory for the whole model: an in-memory engine (llama.cpp, mlx-lm, ds4) is faster |
 | You can wait: 5 tokens/s is about 18,000 tokens an hour, fine for jobs you leave running | You need long prompts read fast: the prompt is read slowly |
 | You want to keep the published weights without further quantization | You have a PC, or a Mac with an Intel chip: not supported |
 
 ## Standalone tools
 
-Files default to `~/.pockettitan/files`. To select an existing folder instead, run the following command from that folder.
+Files default to `~/.lowmeminfer/files`. To select an existing folder instead, run the following command from that folder.
 
 ```sh
-pockettitan --folder .
+lowmeminfer --folder .
 ```
 
 Thinking defaults to `low`. Reasoning and answers appear as they are generated. Use `/thinking hide` to hide reasoning, `/thinking off` to disable it and `/stats` to check memory and speed.
@@ -213,10 +219,10 @@ On macOS, starting another chat prompts you before loading a second model. Press
 Exit chat with `/exit` to free memory. From the project folder with the environment active, run this in Terminal and leave it open while your app connects. Replace the model path if you chose a different folder.
 
 ```sh
-pockettitan serve --model ~/models/Qwen4-35B-A3B-GSQ
+lowmeminfer serve --model ~/models/Qwen4-35B-A3B-GSQ
 ```
 
-`pockettitan serve` starts a server on your Mac only. It speaks the **OpenAI** API (chat and Responses) and the
+`lowmeminfer serve` starts a server on your Mac only. It speaks the **OpenAI** API (chat and Responses) and the
 **Anthropic** API, with streaming and tool calling. See [app setup instructions](docs/USAGE.md#coding-agents).
 
 | Setting | Value |
@@ -254,7 +260,7 @@ Measured on a MacBook Air M2, 8 GB, internal SSD, with the ISTA-DASLab file used
 | What | Result |
 |---|---|
 | Speed | **5.3 tokens/s** with other apps closed (5.29 and 5.30, medians of 60-second windows in two 10-minute fixed code runs); about 5.0 with a chat app open |
-| Memory used by PocketTitan | **about 4 GB**, as macOS counts it (4.17 GB median, 4.21 GB peak over 10 minutes; 1.9 GB always in memory + 1.5 GB cache + working space). Very long prompts, such as those of coding agents, need more while they are read: we are measuring and reducing this |
+| Memory used by LowMemInfer | **about 4 GB**, as macOS counts it (4.17 GB median, 4.21 GB peak over 10 minutes; 1.9 GB always in memory + 1.5 GB cache + working space). Very long prompts, such as those of coding agents, need more while they are read: we are measuring and reducing this |
 | Swap | none with other apps closed (0 pages over 10 minutes) |
 | Read from the SSD | about 158 MB per token |
 | Same answers whatever the cache | 1,000 of 1,000 test questions give the same answer and the same probabilities, to the last bit, with a small or a large cache, with or without early reading |
@@ -262,7 +268,7 @@ Measured on a MacBook Air M2, 8 GB, internal SSD, with the ISTA-DASLab file used
 
 What to keep in mind:
 
-- **Speed depends on the text.** These runs feed a fixed code sequence one token at a time after a warm-up (teacher forcing). In a separate free-generation run with Codex open, PocketTitan decoded at **4.51 tokens/s** and reached the 256-token limit. The 58-token Python request took 7.7 s to the first token after loading. See the [reproduction command](docs/MAC_QUICKSTART.md#4-measure-the-speed-yourself-optional). Ten-minute runs on other kinds of text are
+- **Speed depends on the text.** These runs feed a fixed code sequence one token at a time after a warm-up (teacher forcing). In a separate free-generation run with Codex open, LowMemInfer decoded at **4.51 tokens/s** and reached the 256-token limit. The 58-token Python request took 7.7 s to the first token after loading. See the [reproduction command](docs/MAC_QUICKSTART.md#4-measure-the-speed-yourself-optional). Ten-minute runs on other kinds of text are
   still to do.
 - **Reading your prompt is slow.** About 19 s for 700 tokens. A long document takes minutes before the first word.
 - **Other apps cost speed.** On 8 GB, an open chat app or browser takes memory: speed drops to about 5.0 tokens/s and
@@ -273,7 +279,7 @@ What to keep in mind:
 
 ## How it works
 
-PocketTitan is not a general engine with a small-memory mode. It is built for one machine, an 8 GB Apple Silicon Mac. We
+LowMemInfer is not a general engine with a small-memory mode. It is built for one machine, an 8 GB Apple Silicon Mac. We
 measured the Mac first, then built each part to fit it, and checked every change.
 
 | We measured | We built |
@@ -290,25 +296,25 @@ measured the Mac first, then built each part to fit it, and checked every change
 llama.cpp on the same file. Sustained writing tests run for 10 minutes per configuration. Document tests time a fixed input and response length.
 Most ideas we test do not pass, and they are not adopted.
 
-PocketTitan **combines known techniques** and tunes them for very small memory. We do not claim a new method.
+LowMemInfer **combines known techniques** and tunes them for very small memory. We do not claim a new method.
 
 ## FAQ
 
 **Can I run a 35B model on an 8 GB Mac?**
-Yes. PocketTitan runs Qwen4-35B-A3B (15.05 GB of main weights on disk plus a 21.76 GB table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at
+Yes. LowMemInfer runs Qwen4-35B-A3B (15.05 GB of main weights on disk plus a 21.76 GB table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at
 5.3 tokens/s on the fixed code benchmark. The model is a Mixture of Experts: only 3B of its 35B parameters work on each word, so the engine keeps the
 rest on the SSD and reads the experts it needs, while the GPU works.
 
 **Is the output the same as the original model?**
-Across the cache sizes tested in PocketTitan, all 1,000 MMLU answers and log-probabilities matched bit for bit.
+Across the cache sizes tested in LowMemInfer, all 1,000 MMLU answers and log-probabilities matched bit for bit.
 The engine keeps the published GSQ weights and computes every routed expert. Other engines can differ in numerical precision.
 
 **How is it different from llama.cpp, Ollama, LM Studio or mlx-lm?**
-PocketTitan targets a specific case, running a model much larger than unified memory. It streams experts from the SSD
+LowMemInfer targets a specific case, running a model much larger than unified memory. It streams experts from the SSD
 and keeps frequently used ones in a 1.5 GB cache on the 8 GB Mac. We have yet to benchmark every engine on that same setup.
 
 **Does it work with coding agents and chat apps?**
-Yes. `pockettitan serve` speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and
+Yes. `lowmeminfer serve` speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and
 tool calling. Setups for Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebUI and others are in
 [docs/USAGE.md](docs/USAGE.md).
 
@@ -334,7 +340,7 @@ Yes, that is the goal: big models on the Macs people already own. Qwen4-35B is t
 - [docs/ENGINEERING.md](docs/ENGINEERING.md): how it is built for the Mac, and how we check every change.
 - [docs/USAGE.md](docs/USAGE.md): install and every setting.
 
-**Did it run on your Mac?** Open an issue with the output of `pockettitan doctor --json` and the speed you saw. Results
+**Did it run on your Mac?** Open an issue with the output of `lowmeminfer doctor --json` and the speed you saw. Results
 from other Macs (M1, M3, M4) are the most useful contribution right now.
 
 License: MIT.

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from pockettitan.local_files import READ_LIMIT, WRITE_LIMIT, Workspace
+from lowmeminfer.local_files import READ_LIMIT, WRITE_LIMIT, Workspace
 
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX directory descriptors")
@@ -132,6 +132,6 @@ class LocalFiles(unittest.TestCase):
                 path.write_text("replacement", encoding="utf-8")
             return actual_open(name, *args, **kwargs)
 
-        with patch("pockettitan.local_files.os.open", side_effect=replace_before_open):
+        with patch("lowmeminfer.local_files.os.open", side_effect=replace_before_open):
             with self.assertRaisesRegex(ValueError, "changed"):
                 self.ws.read_file("file.txt")

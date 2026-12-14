@@ -4,7 +4,7 @@ import threading
 import unittest
 import weakref
 
-from pockettitan.core.blobio import BlobFile
+from lowmeminfer.core.blobio import BlobFile
 
 
 class Owner:

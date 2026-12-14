@@ -1,5 +1,5 @@
 #!/bin/sh
-# PocketTitan installer for macOS on Apple Silicon. Run from the repository folder:
+# LowMemInfer installer for macOS on Apple Silicon. Run from the repository folder:
 #   sh scripts/install.sh
 # It checks the machine, creates .venv, installs the package with MLX, then runs the doctor.
 # Model downloads require interactive confirmation or explicit --download-model approval.
@@ -15,7 +15,7 @@ ok "Apple Silicon, $(sysctl -n hw.memsize | awk '{printf "%.0f GB", $1/107374182
 
 [ "$#" -le 1 ] || fail "Use sh scripts/install.sh [model|--download-model]"
 case "${1:-}" in
-  model) [ -x .venv/bin/pockettitan ] || fail "Run sh scripts/install.sh first."
+  model) [ -x .venv/bin/lowmeminfer ] || fail "Run sh scripts/install.sh first."
          exec .venv/bin/python scripts/setup_model.py ;;
   ""|--download-model) ;;
   *) fail "Use sh scripts/install.sh [model|--download-model]" ;;
@@ -38,7 +38,7 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as tmp:
     for name in ("pyproject.toml", "README.md", "LICENSE"):
         shutil.copy(name, tmp)
-    shutil.copytree("pockettitan", Path(tmp) / "pockettitan", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree("lowmeminfer", Path(tmp) / "lowmeminfer", ignore=shutil.ignore_patterns("__pycache__"))
     subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", ".[mlx]"], cwd=tmp, check=True)
 PYTHON
 ok "installed"

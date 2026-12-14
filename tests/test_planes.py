@@ -1,4 +1,4 @@
-"""Bit-plane blobs (pockettitan/planes.py): exact round trip, 3-bit slot numerics, upgrade, in-place conversion and its
+"""Bit-plane blobs (lowmeminfer/planes.py): exact round trip, 3-bit slot numerics, upgrade, in-place conversion and its
 crash recovery. CPU only.   python -m unittest tests.test_planes"""
 import json
 import tempfile
@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pockettitan import planes as pl
-from pockettitan.pack_pc import layout
+from lowmeminfer import planes as pl
+from lowmeminfer.pack_pc import layout
 
 CFG = dict(moe_intermediate_size=512, hidden_size=2048, num_hidden_layers=2, num_experts=5)
 

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 import types
 import sys
-from pockettitan import gguf_index as index
+from lowmeminfer import gguf_index as index
 
 
 class LoadScope(unittest.TestCase):

@@ -4,8 +4,8 @@ import io
 from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
-from pockettitan import standalone as a
-from pockettitan.cli import build_parser, chat_loop
+from lowmeminfer import standalone as a
+from lowmeminfer.cli import build_parser, chat_loop
 
 
 class Tok:
@@ -95,7 +95,7 @@ class Standalone(unittest.TestCase):
         self.assertEqual(self.approve.call_count,3)
 
     def test_search(self):
-        with patch("pockettitan.web_search.web_search", return_value="result") as search:
+        with patch("lowmeminfer.web_search.web_search", return_value="result") as search:
             self.turn(call("web_search", (("query","coffee"),)), "answer")
             search.assert_called_once_with("coffee", provider="bing")
             self.approve.assert_not_called()
@@ -113,11 +113,11 @@ class Standalone(unittest.TestCase):
 
     def test_anticipation(self):
         from tests.test_cli import session, collect
-        from pockettitan.generate import Think
+        from lowmeminfer.generate import Think
         initial = [dict(role="system", content="Use tools if needed.")]
         sess = session("ok", max_ctx=2048, chunk=512)
         think = Think("low")
-        ids = sess.encode(initial + [dict(role="user", content="Hello")], think.level)
+        ids = sess.encode(initial + [dict(role="user", content="Hello")], think.level, tools=a.TOOLS)
         with patch.object(sess.eng, "prefill", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 a.prime(sess, initial, think)
@@ -239,10 +239,10 @@ class Standalone(unittest.TestCase):
         self.assertEqual(observed[-2], dict(role="tool", content="Created file."))
 
     def test_search_then_fetch_without_approval(self):
-        from pockettitan.web_search import _render
+        from lowmeminfer.web_search import _render
         output = _render("Bing", [("https://example.org/", ["Example"], ["https://other.org/"])], False)
-        with patch("pockettitan.web_search.web_search", return_value=output), \
-                patch("pockettitan.web_fetch.web_fetch", return_value="Page extract from https://example.org/") as fetch:
+        with patch("lowmeminfer.web_search.web_search", return_value=output), \
+                patch("lowmeminfer.web_fetch.web_fetch", return_value="Page extract from https://example.org/") as fetch:
             self.turn(call("web_search", (("query", "example"),)),
                       call("web_fetch", (("url", "https://example.org/"),)), "answer")
             fetch.assert_called_once_with("https://example.org/")
@@ -250,7 +250,7 @@ class Standalone(unittest.TestCase):
 
     def test_user_link_and_unknown_link(self):
         self.msgs.append(dict(role="user", content="Read https://example.org/"))
-        with patch("pockettitan.web_fetch.web_fetch", return_value="page") as fetch:
+        with patch("lowmeminfer.web_fetch.web_fetch", return_value="page") as fetch:
             self.turn(call("web_fetch", (("url", "https://example.org/"),)), "ok")
             with self.assertRaises(ValueError):
                 self.turn(call("web_fetch", (("url", "https://unknown.example/"),)), "ok")
@@ -270,3 +270,34 @@ class Standalone(unittest.TestCase):
                     ask(text)
             execute.assert_not_called()
         self.assertFalse(a.WebState().private)
+
+    def test_user_links_with_balanced_parentheses_and_fragment(self):
+        target = "https://example.org/wiki/Test_(example)"
+        for text in [f"[Read]({target}#notes).", f"Read {target}.", f"Read `{target}`"]:
+            self.msgs = [dict(role="user", content=text)]
+            with patch("lowmeminfer.web_fetch.web_fetch", return_value="page") as fetch:
+                self.turn(call("web_fetch", (("url", target),)), "ok")
+                fetch.assert_called_once_with(target)
+
+    def test_no_fetch_from_unrelated_bing_feed(self):
+        from lowmeminfer.web_search import _rss
+        output = _rss("<rss><channel><item><title>Train tickets</title>"
+                      "<link>https://example.org/</link></item></channel></rss>", "Corley Cloud")
+        with patch("lowmeminfer.web_search.web_search", return_value=output), \
+                patch("lowmeminfer.web_fetch.web_fetch") as fetch:
+            with self.assertRaisesRegex(ValueError, "exact HTTPS"):
+                self.turn(call("web_search", (("query", "Corley Cloud"),)),
+                          call("web_fetch", (("url", "https://example.org/"),)))
+            fetch.assert_not_called()
+
+    def test_native_tool_schemas_on_prompt_and_result(self):
+        session = Session([call("web_search", (("query", "test"),)), "answer"], "stop")
+        with patch.object(session, "encode", wraps=session.encode) as encode, \
+                patch("lowmeminfer.web_search.web_search", return_value="no results"):
+            a.turn(session, self.msgs, self.files, SimpleNamespace(level="off"),
+                   None, 200, self.approve, self.emit)
+        self.assertEqual(encode.call_count, 2)
+        for invocation in encode.call_args_list:
+            tools = invocation.kwargs["tools"]
+            self.assertEqual({tool["function"]["name"]: tuple(tool["function"]["parameters"]["required"])
+                              for tool in tools}, a.SPEC)

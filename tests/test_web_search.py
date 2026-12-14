@@ -2,10 +2,10 @@
 from email.message import Message
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from pockettitan import web_search as search
+from lowmeminfer import web_search as search
 
 
 PAGE = """
@@ -35,7 +35,7 @@ class WebSearchTests(unittest.TestCase):
     def test_request_and_plain_results(self):
         query = "caffè & tea? #1 /?q=other"
         text = search.web_search(query)
-        self.connect.assert_called_once_with("html.duckduckgo.com", timeout=10)
+        self.connect.assert_called_once_with("html.duckduckgo.com", timeout=10, context=ANY)
         self.conn.request.assert_called_once()
         method, target = self.conn.request.call_args.args
         self.assertEqual(method, "GET")
@@ -131,7 +131,7 @@ class WebSearchTests(unittest.TestCase):
         <item><title>Invalid link</title><link>file:///etc/hosts</link></item>
         </channel></rss>"""
         text = search.web_search("docs & more", provider="bing")
-        self.connect.assert_called_once_with("www.bing.com", timeout=10)
+        self.connect.assert_called_once_with("www.bing.com", timeout=10, context=ANY)
         self.conn.request.assert_called_once()
         method, target = self.conn.request.call_args.args
         self.assertEqual(method, "GET")
@@ -156,4 +156,45 @@ class WebSearchTests(unittest.TestCase):
         self.connect.assert_not_called()
         self.response.status = 429
         self.assertIn("blocked", search.web_search("docs", provider="bing"))
-        self.connect.assert_called_once_with("www.bing.com", timeout=10)
+        self.connect.assert_called_once_with("www.bing.com", timeout=10, context=ANY)
+
+    def test_wrong_bing_feed_and_late_match(self):
+        def feed(titles, query):
+            items = "".join(f"<item><title>{t}</title><link>https://example.org/{i}</link></item>"
+                            for i, t in enumerate(titles))
+            return search._rss(f"<rss><channel>{items}</channel></rss>", query)
+        unrelated = feed(["Windows shutdown", "Train fares"], "Corley Cloud")
+        self.assertIn("no matching", unrelated)
+        self.assertFalse(hasattr(unrelated, "sources"))
+        valid = feed(["Python home"] * 6 + ["Python pathlib documentation"], "Python pathlib")
+        self.assertEqual(valid.sources[0][1], "https://example.org/6")
+        self.assertTrue(feed(["Café"], "cafe").sources)
+        self.assertTrue(feed(["東京の地図"], "東京の地図").sources)
+
+    def test_network_errors_do_not_expose_request(self):
+        for error, label in [(search.ssl.SSLCertVerificationError, "certificate"),
+                             (search.socket.gaierror, "DNS"), (ConnectionResetError, "connection"),
+                             (search.ssl.SSLError, "HTTPS")]:
+            for action in ("search", "fetch"):
+                with self.subTest(error=error, action=action):
+                    result = search._run_web(Mock(side_effect=error("secret")), action)
+                    self.assertIn(label, result)
+                    self.assertIn(action, result)
+                    self.assertNotIn("secret", result)
+
+    def test_missing_trust_roots_and_explicit_overrides(self):
+        import sys
+        bundle = Mock()
+        bundle.where.return_value = "/bundle.pem"
+        for roots, env, fallback in [(0, {}, True), (3, {}, False),
+                                     (0, {"SSL_CERT_FILE": "/custom"}, False),
+                                     (0, {"SSL_CERT_DIR": "/custom"}, False)]:
+            with patch.dict(search.os.environ, env, clear=True), patch.dict(sys.modules, certifi=bundle), \
+                    patch.object(search.ssl, "create_default_context") as default:
+                ctx = default.return_value
+                ctx.cert_store_stats.return_value = {"x509_ca": roots}
+                self.assertIs(search._tls_context(), ctx)
+                if fallback:
+                    ctx.load_verify_locations.assert_called_once_with(cafile="/bundle.pem")
+                else:
+                    ctx.load_verify_locations.assert_not_called()

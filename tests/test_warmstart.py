@@ -1,6 +1,6 @@
 import json, tempfile, unittest
 from pathlib import Path
-from pockettitan.core import warmstart as ws
+from lowmeminfer.core import warmstart as ws
 
 
 class WarmStart(unittest.TestCase):
@@ -23,11 +23,11 @@ class WarmStart(unittest.TestCase):
 
     def test_off(self):
         import os
-        os.environ["POCKETTITAN_PROFILE"] = "0"
+        os.environ["LOWMEMINFER_PROFILE"] = "0"
         try:
             self.assertIsNone(ws.profile_path("x/model"))
         finally:
-            del os.environ["POCKETTITAN_PROFILE"]
+            del os.environ["LOWMEMINFER_PROFILE"]
 
 
 class DamagedProfile(unittest.TestCase):

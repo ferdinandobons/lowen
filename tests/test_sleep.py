@@ -4,14 +4,14 @@ from pathlib import Path
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 import torch
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
-import pockettitan.torch_model as tm
-import pockettitan.torch_next as tn
+import lowmeminfer.torch_model as tm
+import lowmeminfer.torch_next as tn
 tn.BF = tm.BF = torch.float32
 import analysis.miss_policy as mp
 mp.BF = torch.float32
 import analysis.sleep as S
 import test_qwen4_equivalence as te
-from pockettitan.st_reader import SafetensorsReader
+from lowmeminfer.st_reader import SafetensorsReader
 
 torch.manual_seed(0); torch.set_num_threads(4)
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:

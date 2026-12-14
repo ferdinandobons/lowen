@@ -1,4 +1,4 @@
-"""The backend-free core (pockettitan/core): no torch or mlx imported, and the same decisions as before the move.
+"""The backend-free core (lowmeminfer/core): no torch or mlx imported, and the same decisions as before the move.
 
     python -m unittest tests.test_core
 """
@@ -10,13 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pockettitan.core import policy  # noqa: E402
-from pockettitan.core.lfu import LfuScores  # noqa: E402
+from lowmeminfer.core import policy  # noqa: E402
+from lowmeminfer.core.lfu import LfuScores  # noqa: E402
 
 
 class NoHeavyImports(unittest.TestCase):
     def test_core_imports_neither_torch_nor_mlx(self):
-        code = ("import sys; import pockettitan.core.blobio, pockettitan.core.heap, pockettitan.core.lfu, pockettitan.core.policy;"
+        code = ("import sys; import lowmeminfer.core.blobio, lowmeminfer.core.heap, lowmeminfer.core.lfu, lowmeminfer.core.policy;"
                 "print(any(m in sys.modules for m in ('torch', 'mlx', 'mlx.core')))")
         out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.strip(), "False")
@@ -25,8 +25,8 @@ class NoHeavyImports(unittest.TestCase):
         """Everything the Mac's chat / run / pack touches before the MLX backend: torch blocked must not matter
         (the Mac's venv has no torch; autoconfig.model_info once imported it through st_reader)."""
         code = ("import sys; sys.modules['torch'] = None; sys.modules['triton'] = None;"
-                "import pockettitan.generate as g, pockettitan.autoconfig as ac, pockettitan.pack_pc, pockettitan.planes,"
-                " pockettitan.tokenizer, pockettitan.core.packfile, pockettitan.cli;"
+                "import lowmeminfer.generate as g, lowmeminfer.autoconfig as ac, lowmeminfer.pack_pc, lowmeminfer.planes,"
+                " lowmeminfer.tokenizer, lowmeminfer.core.packfile, lowmeminfer.cli;"
                 "import json, pathlib, tempfile; d = pathlib.Path(tempfile.mkdtemp());"
                 "(d / 'config.json').write_text(json.dumps(dict(model_type='qwen3_moe', num_hidden_layers=2, num_experts=4,"
                 " hidden_size=64, moe_intermediate_size=64, num_experts_per_tok=2, quantization=dict(bits=4, group_size=64))));"
@@ -41,7 +41,7 @@ class NoHeavyImports(unittest.TestCase):
         import json
         import tempfile
         sys.path.insert(0, str(ROOT))
-        from pockettitan import autoconfig as ac
+        from lowmeminfer import autoconfig as ac
         d = Path(tempfile.mkdtemp())
         (d / "config.json").write_text(json.dumps(dict(model_type="qwen3_moe", num_hidden_layers=2, num_experts=4,
                                                        hidden_size=64, moe_intermediate_size=64, num_experts_per_tok=2,
@@ -128,7 +128,7 @@ class PackSameBytes(unittest.TestCase):
         import json
         import struct
         import tempfile
-        from pockettitan.core import packfile
+        from lowmeminfer.core import packfile
         L, E, D, I, gs = 2, 3, 64, 64, 32
         cfg = dict(model_type="qwen3_moe", num_hidden_layers=L, num_experts=E, hidden_size=D, moe_intermediate_size=I,
                    num_experts_per_tok=2, quantization=dict(bits=4, group_size=gs))
@@ -186,19 +186,19 @@ Pages occupied by compressor:             20000.
 """
 
     def test_formula(self):
-        from pockettitan import autoconfig as ac
+        from lowmeminfer import autoconfig as ac
         total = 8 * 2**30
         want = total - (200000 - 1000 + 80000 + 20000) * 16384
         self.assertEqual(ac._vm_avail(self.OUT, total), want)
 
     def test_old_vm_stat_falls_back(self):
-        from pockettitan import autoconfig as ac
+        from lowmeminfer import autoconfig as ac
         out = "\n".join(l for l in self.OUT.splitlines() if not l.startswith(("Anonymous", "Pages wired")))
         self.assertEqual(ac._vm_avail(out, 8 * 2**30), (3000 + 140000 + 1000 + 2000) * 16384)
 
     def test_median_of_three(self):
         from unittest import mock
-        from pockettitan import autoconfig as ac
+        from lowmeminfer import autoconfig as ac
         outs = iter([self.OUT.replace("200000", str(v)) for v in (210000, 190000, 200000)])
         with mock.patch.object(ac, "_run", side_effect=lambda c: str(8 * 2**30) if c[0] == "sysctl" else next(outs)), \
                 mock.patch("time.sleep"):

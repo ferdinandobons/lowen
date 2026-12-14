@@ -1,4 +1,4 @@
-"""Equivalence of pockettitan/torch_next.py (Qwen3-Next) with the Hugging Face transformers reference, on CPU.
+"""Equivalence of lowmeminfer/torch_next.py (Qwen3-Next) with the Hugging Face transformers reference, on CPU.
 
 A tiny random Qwen3-Next (4 layers, full attention every 2nd layer, 8 experts top-2, shared expert, Gated
 DeltaNet with Hk != Hv) is quantized in the MLX format (affine, group 64, 4-bit weights, 8-bit router and
@@ -31,7 +31,7 @@ from safetensors.torch import save_file  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pockettitan.torch_next as tn  # noqa: E402
+import lowmeminfer.torch_next as tn  # noqa: E402
 from test_torch_equivalence import GS, quantize  # noqa: E402
 
 D, I, SI, E, K, L, V = 256, 128, 128, 8, 2, 4, 512

@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from pockettitan.core.prefetch_history import PrefetchHistory
+from lowmeminfer.core.prefetch_history import PrefetchHistory
 
 
 class PrefetchHistoryTests(unittest.TestCase):
@@ -72,11 +72,11 @@ class PrefetchHistoryTests(unittest.TestCase):
 
 class HistoryOptionsTests(unittest.TestCase):
     def plan(self, words, env="0", batch="0", gsq=True):
-        from pockettitan import cli, generate as g
+        from lowmeminfer import cli, generate as g
         cfg = dict(model_type="qwen4_moe", num_hidden_layers=40, full_attention_interval=4,
                    num_key_value_heads=2, head_dim=256, max_position_embeddings=262144)
         model = dict(cfg=cfg, gsq=dict(gguf="a", ngram_gguf="b") if gsq else None)
-        with patch.dict(os.environ, PT_PREFETCH_HISTORY=env, POCKETTITAN_MLX_BATCH=batch):
+        with patch.dict(os.environ, PT_PREFETCH_HISTORY=env, LOWMEMINFER_MLX_BATCH=batch):
             args = cli.build_parser().parse_args(words)
             return g.configure(dict(ram=dict(total_gb=8.59, avail_gb=4.0)), model,
                                "mlx", cli.options(args))[0]
@@ -92,7 +92,7 @@ class HistoryOptionsTests(unittest.TestCase):
                 self.assertEqual(settings, {k: v for k, v in self.plan(command).items() if k != "prefetch_history"})
 
     def test_unsupported_modes(self):
-        from pockettitan.generate import UserError
+        from lowmeminfer.generate import UserError
         with self.assertRaisesRegex(UserError, "GSQ"):
             self.plan(["--prefetch-history"], gsq=False)
         with self.assertRaisesRegex(UserError, "single-token"):

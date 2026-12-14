@@ -1,25 +1,25 @@
-"""Expose only PocketTitan to the current user's shell, without activating Python."""
+"""Expose only LowMemInfer to the current user's shell, without activating Python."""
 import os
 import shutil
 from pathlib import Path
 import sys
 
-BIN = ".local/share/pockettitan/bin"
-LINE = 'export PATH="$HOME/' + BIN + ':$PATH"  # PocketTitan'
+BIN = ".local/share/lowmeminfer/bin"
+LINE = 'export PATH="$HOME/' + BIN + ':$PATH"  # LowMemInfer'
 
 
 def install(cli, home, shell, zdotdir=None):
     if not cli.is_file() or not os.access(cli, os.X_OK):
         raise OSError(f"Missing executable: {cli}. Run sh scripts/install.sh first.")
-    previous = shutil.which("pockettitan")
+    previous = shutil.which("lowmeminfer")
     if previous and Path(previous).resolve() != cli.resolve():
         print(f"⚠️  Existing command at {previous} will stay in place. "
               "New Terminal windows will prefer this installation.")
     folder = home / BIN
-    command = folder / "pockettitan"
+    command = folder / "lowmeminfer"
     folder.mkdir(mode=0o755, parents=True, exist_ok=True)
     if folder.is_symlink() or any(p.name != command.name for p in folder.iterdir()):
-        raise OSError(f"Expected a dedicated PocketTitan command folder: {folder}")
+        raise OSError(f"Expected a dedicated LowMemInfer command folder: {folder}")
     if not command.is_symlink() and not command.exists():
         command.symlink_to(cli)
     elif not command.is_symlink() or command.resolve() != cli.resolve():
@@ -41,13 +41,13 @@ def install(cli, home, shell, zdotdir=None):
         if LINE not in f.read().splitlines():
             f.write("\n" + LINE + "\n")
             f.flush()
-            print(f"Added the PocketTitan command folder to {profile}.")
+            print(f"Added the LowMemInfer command folder to {profile}.")
     return command
 
 
 if __name__ == "__main__":
     try:
-        target = Path(__file__).resolve().parents[1] / ".venv/bin/pockettitan"
+        target = Path(__file__).resolve().parents[1] / ".venv/bin/lowmeminfer"
         command = install(target, Path.home(), Path(os.environ.get("SHELL") or "zsh").name,
                           os.environ.get("ZDOTDIR"))
         print(f"Installed {command}. To use it in this terminal, run:")

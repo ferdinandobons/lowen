@@ -1,4 +1,4 @@
-"""Dense models on the Mac (GOAL v6: the everyday agent's Qwen3-8B behind `pockettitan serve`).
+"""Dense models on the Mac (GOAL v6: the everyday agent's Qwen3-8B behind `lowmeminfer serve`).
 
 Checks and planning need no backend; the engine test needs mlx and mlx_lm (skipped elsewhere).
 python -m unittest tests.test_dense_mlx
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pockettitan import generate as g  # noqa: E402
+from lowmeminfer import generate as g  # noqa: E402
 
 CFG = dict(model_type="qwen3", hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4,
            num_key_value_heads=2, head_dim=64, rms_norm_eps=1e-6, vocab_size=97, max_position_embeddings=40960,

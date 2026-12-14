@@ -1,4 +1,4 @@
-"""Qwen4 MLX port (pockettitan/mlx_qwen4.py) on a tiny random checkpoint: the n-gram rows read from disk equal the
+"""Qwen4 MLX port (lowmeminfer/mlx_qwen4.py) on a tiny random checkpoint: the n-gram rows read from disk equal the
 table's, the hash equals mlx-lm's formula, and prefill + steps with the cache give the one-pass logits, also
 when the QSA indexer selects."""
 import json
@@ -11,7 +11,7 @@ import numpy as np
 try:
     import mlx.core as mx
     import mlx.nn as nn
-    from pockettitan import mlx_qwen4 as q4
+    from lowmeminfer import mlx_qwen4 as q4
 except ImportError:  # no MLX (PC)
     mx = None
 
@@ -138,7 +138,7 @@ def _flat(tree, prefix=""):
 
 class ContextCap(unittest.TestCase):  # A2: Qwen4 on the Mac takes long contexts (QSA indexer ported)
     def test_ctx_top(self):
-        from pockettitan import generate
+        from lowmeminfer import generate
         cfg = dict(model_type="qwen4_moe", max_position_embeddings=262144)
         self.assertEqual(generate.ctx_top(cfg, "mlx"), 262144)
         self.assertEqual(generate.ctx_top(cfg, "fast"), 262144)

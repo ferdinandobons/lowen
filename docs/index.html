@@ -3,52 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PocketTitan: big AI models on an 8 GB Mac, nothing skipped</title>
-<meta name="description" content="PocketTitan runs Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air using about 4 GB of memory, at 5.3 tokens per second on a fixed code sequence. Experts streamed from the SSD, no skipped experts, no extra quantization. Offline, open source (MIT), OpenAI and Anthropic APIs.">
-<link rel="canonical" href="https://ferdinandobons.github.io/pockettitan/">
-<link rel="icon" type="image/png" sizes="32x32" href="brand/logo2d_1_favicon_32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="brand/logo2d_1_favicon_16.png">
-<link rel="apple-touch-icon" href="brand/logo2d_1_appicon_180.png">
+<title>LowMemInfer: big AI models on an 8 GB Mac, nothing skipped</title>
+<meta name="description" content="LowMemInfer runs Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air using about 4 GB of memory, at 5.3 tokens per second on a fixed code sequence. Experts streamed from the SSD, no skipped experts, no extra quantization. Offline, open source (MIT), OpenAI and Anthropic APIs.">
+<link rel="canonical" href="https://ferdinandobons.github.io/lowmeminfer/">
+<link rel="icon" type="image/png" sizes="32x32" href="brand/lowmeminfer/icon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="brand/lowmeminfer/icon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" media="(prefers-color-scheme: dark)" href="brand/lowmeminfer/icon-dark-32.png">
+<link rel="icon" type="image/png" sizes="16x16" media="(prefers-color-scheme: dark)" href="brand/lowmeminfer/icon-dark-16.png">
+<link rel="apple-touch-icon" href="brand/lowmeminfer/icon-180.png">
 <meta name="author" content="Ferdinando Bonsegna">
 <meta name="theme-color" content="#0d1117">
 <meta name="keywords" content="run LLM on 8GB Mac, Qwen4-35B, MacBook Air, Apple Silicon, MLX, Metal, Mixture of Experts, SSD offloading, local LLM, offline AI, OpenAI API, coding agent">
-<meta property="og:site_name" content="PocketTitan">
+<meta property="og:site_name" content="LowMemInfer">
 <meta property="og:type" content="website">
-<meta property="og:title" content="PocketTitan: big AI models on an 8 GB Mac">
+<meta property="og:title" content="LowMemInfer: big AI models on an 8 GB Mac">
 <meta property="og:description" content="Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air, about 4 GB of memory, 5.3 tokens/s on a fixed code sequence. No skipped experts, no extra quantization, no shortcuts.">
-<meta property="og:url" content="https://ferdinandobons.github.io/pockettitan/">
-<meta property="og:image" content="https://ferdinandobons.github.io/pockettitan/brand/social_preview.png">
+<meta property="og:url" content="https://ferdinandobons.github.io/lowmeminfer/">
+<meta property="og:image" content="https://ferdinandobons.github.io/lowmeminfer/brand/lowmeminfer/social_preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="PocketTitan: big AI models on an 8 GB Mac">
+<meta name="twitter:title" content="LowMemInfer: big AI models on an 8 GB Mac">
 <meta name="twitter:description" content="Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air, about 4 GB of memory, 5.3 tokens/s on a fixed code sequence.">
-<meta property="og:image:alt" content="PocketTitan troll in a pocket holding a club, with the text Big AI models on an 8 GB Mac">
-<meta name="twitter:image" content="https://ferdinandobons.github.io/pockettitan/brand/social_preview.png">
+<meta property="og:image:alt" content="LowMemInfer for Apple Silicon, built with MLX and Metal">
+<meta name="twitter:image" content="https://ferdinandobons.github.io/lowmeminfer/brand/lowmeminfer/social_preview.png">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PocketTitan",
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LowMemInfer",
  "description":"Inference engine that runs big Mixture-of-Experts AI models on 8 GB Apple Silicon Macs by streaming experts from the SSD, with exact output.",
  "applicationCategory":"DeveloperApplication","operatingSystem":"macOS (Apple Silicon)","license":"https://opensource.org/licenses/MIT",
  "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
- "codeRepository":"https://github.com/ferdinandobons/pockettitan","programmingLanguage":"Python","softwareVersion":"0.4.0","image":"https://ferdinandobons.github.io/pockettitan/brand/social_preview.png","author":{"@type":"Person","name":"Ferdinando Bonsegna"},"url":"https://ferdinandobons.github.io/pockettitan/"}
+ "codeRepository":"https://github.com/ferdinandobons/lowmeminfer","programmingLanguage":"Python","softwareVersion":"0.4.0","image":"https://ferdinandobons.github.io/lowmeminfer/brand/lowmeminfer/social_preview.png","author":{"@type":"Person","name":"Ferdinando Bonsegna"},"url":"https://ferdinandobons.github.io/lowmeminfer/"}
 </script>
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I run a 35B model on an 8 GB Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. PocketTitan runs Qwen4-35B-A3B (36.81 GB on disk including the n-gram table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at 5.3 tokens/s on a fixed code sequence. Only 3B of the 35B parameters work on each word, so the engine keeps the rest on the SSD and reads the experts it needs while the GPU works."}}, {"@type": "Question", "name": "Is the output the same as the original model?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, the same as the published file (ISTA-DASLab GSQ, 3-bit IQ3_XXS) read whole: 1,000 of 1,000 MMLU answers and log-probabilities are identical at any cache size. No expert is skipped or replaced and the weights are not re-quantized."}}, {"@type": "Question", "name": "How is it different from llama.cpp, Ollama, LM Studio or mlx-lm?", "acceptedAnswer": {"@type": "Answer", "text": "They are made for models that fit in memory, and there they are faster. On an 8 GB Mac this model does not fit. PocketTitan is built for that case: it streams experts from the SSD and keeps the most used ones in a 1.5 GB cache."}}, {"@type": "Question", "name": "Does it work with coding agents and chat apps?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. pockettitan serve speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and tool calling. It works with Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebUI and others."}}, {"@type": "Question", "name": "Does it need the internet?", "acceptedAnswer": {"@type": "Answer", "text": "After downloading the model, use pockettitan --offline for local-only chat. Standard interactive GSQ chat can send queries to Bing and open public HTTPS pages automatically."}}, {"@type": "Question", "name": "Which Macs are supported?", "acceptedAnswer": {"@type": "Answer", "text": "Apple Silicon Macs (M1 or newer). It is measured on a MacBook Air M2 with 8 GB. Intel Macs, Windows and Linux are not supported."}}]}
+{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I run a 35B model on an 8 GB Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. LowMemInfer runs Qwen4-35B-A3B (36.81 GB on disk including the n-gram table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at 5.3 tokens/s on a fixed code sequence. Only 3B of the 35B parameters work on each word, so the engine keeps the rest on the SSD and reads the experts it needs while the GPU works."}}, {"@type": "Question", "name": "Is the output the same as the original model?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, the same as the published file (ISTA-DASLab GSQ, 3-bit IQ3_XXS) read whole: 1,000 of 1,000 MMLU answers and log-probabilities are identical at any cache size. No expert is skipped or replaced and the weights are not re-quantized."}}, {"@type": "Question", "name": "How is it different from llama.cpp, Ollama, LM Studio or mlx-lm?", "acceptedAnswer": {"@type": "Answer", "text": "They are made for models that fit in memory, and there they are faster. On an 8 GB Mac this model does not fit. LowMemInfer is built for that case: it streams experts from the SSD and keeps the most used ones in a 1.5 GB cache."}}, {"@type": "Question", "name": "Does it work with coding agents and chat apps?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. lowmeminfer serve speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and tool calling. It works with Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebUI and others."}}, {"@type": "Question", "name": "Does it need the internet?", "acceptedAnswer": {"@type": "Answer", "text": "After downloading the model, use lowmeminfer --offline for local-only chat. Standard interactive GSQ chat can send queries to Bing and open public HTTPS pages automatically."}}, {"@type": "Question", "name": "Which Macs are supported?", "acceptedAnswer": {"@type": "Answer", "text": "Apple Silicon Macs (M1 or newer). It is measured on a MacBook Air M2 with 8 GB. Intel Macs, Windows and Linux are not supported."}}]}
 </script>
 <style>
-  :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --ink:#e6edf3; --mute:#9aa4b2; --orange:#f28c28; --blue:#2f6fe0; --cream:#f7edd8; }
+  :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --ink:#e6edf3; --mute:#9aa4b2; --accent:#54ceff; --blue:#2f6fe0; --cream:#d8f3ff; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
   a { color:#7aa7ff; }
   .wrap { max-width:1040px; margin:0 auto; padding:0 22px; }
   header { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
-  header img { height:44px; }
+  header img { width:min(252px, 100%); height:auto; }
   header nav a { color:var(--mute); text-decoration:none; margin-left:20px; font-size:15px; }
   .hero { display:grid; grid-template-columns:1fr 1.1fr; gap:36px; align-items:center; padding:30px 0 10px; }
-  .hero img { width:100%; max-width:420px; }
+  .hero img { width:100%; max-width:300px; justify-self:center; }
   h1 { font-size:46px; line-height:1.1; margin:0 0 12px; }
   .sub { font-size:21px; color:var(--mute); margin:0 0 24px; }
-  .btn { display:inline-block; background:var(--orange); color:#14171d; font-weight:700; padding:12px 22px; border-radius:10px; text-decoration:none; margin-right:10px; }
+  .btn { display:inline-block; background:var(--accent); color:#14171d; font-weight:700; padding:12px 22px; border-radius:10px; text-decoration:none; margin-right:10px; }
   .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
   .nums { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin:36px 0; }
   .num { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; text-align:center; }
@@ -64,44 +66,44 @@
   pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; overflow:auto; font-size:14px; }
   code { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
   footer { margin:70px 0 30px; color:var(--mute); font-size:14px; border-top:1px solid var(--line); padding-top:20px; }
-  @media (max-width:820px) { .hero { grid-template-columns:1fr; } .hero img { max-width:300px; margin:auto; display:block; } h1 { font-size:36px; } .nums { grid-template-columns:repeat(2,1fr); } header nav { display:none; } }
+  @media (max-width:820px) { .hero { grid-template-columns:1fr; } .hero img { max-width:148px; margin:auto; display:block; } h1 { font-size:36px; } .nums { grid-template-columns:repeat(2,1fr); } header nav { display:none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
-  <img src="brand/logo2d_1_lockup.png" alt="PocketTitan">
-  <nav><a href="#no-shortcuts">No shortcuts</a><a href="#small-model">Why not a small model</a><a href="#start">Quick start</a><a href="#faq">FAQ</a><a href="https://github.com/ferdinandobons/pockettitan">GitHub</a></nav>
+  <img src="brand/lowmeminfer/lowmeminfer-dark.svg" alt="LowMemInfer">
+  <nav><a href="#no-shortcuts">No shortcuts</a><a href="#small-model">Why not a small model</a><a href="#start">Quick start</a><a href="#faq">FAQ</a><a href="https://github.com/ferdinandobons/lowmeminfer">GitHub</a></nav>
 </header>
 
 <section class="hero">
-  <img src="brand/logo2d_1.svg" alt="The PocketTitan troll peeking out of a pocket">
+  <img src="brand/lowmeminfer/mark.svg" alt="LowMemInfer model block entering memory">
   <div>
     <h1>Big AI models on an 8&nbsp;GB Mac.</h1>
-    <p class="sub">No skipped experts, no extra quantization, no shortcuts. Qwen4-35B (36.81 GB on disk) on a MacBook Air. Free and open source, with an offline mode.</p>
-    <a class="btn" href="#start">Quick start</a><a class="btn ghost" href="https://github.com/ferdinandobons/pockettitan">View on GitHub</a>
+    <p class="sub">LowMemInfer runs medium and large language models on Apple Silicon Macs with limited memory. Run Qwen4-35B from SSD without skipping experts or further quantizing the weights. Free and open source, with an offline mode.</p>
+    <a class="btn" href="#start">Quick start</a><a class="btn ghost" href="https://github.com/ferdinandobons/lowmeminfer">View on GitHub</a>
   </div>
 </section>
 
 <div class="nums">
   <div class="num"><b>36.81 GB</b><span>model data on disk including the table</span></div>
   <div class="num"><b>8 GB</b><span>the Mac (MacBook Air M2)</span></div>
-  <div class="num"><b>~4 GB</b><span>memory PocketTitan uses</span></div>
+  <div class="num"><b>~4 GB</b><span>memory LowMemInfer uses</span></div>
   <div class="num"><b>5.3 tok/s</b><span>fixed code sequence, other apps closed</span></div>
   <div class="num"><b>79.4 %</b><span>MMLU (same file in llama.cpp: 80.0 %)</span></div>
 </div>
 <p class="note">Experimental. All numbers come from one MacBook Air M2 with 8 GB. Other 8 GB Apple Silicon Macs (M1, M3, M4) should work, but have not been tested.</p>
 
 <h2 id="no-shortcuts">No shortcuts</h2>
-<p>The main weights alone use 15.05 GB on disk. The n-gram table adds 21.76 GB. Here is how PocketTitan preserves the published weights on an 8 GB Mac.</p>
+<p>The main weights alone use 15.05 GB on disk. The n-gram table adds 21.76 GB. Here is how LowMemInfer preserves the published weights on an 8 GB Mac.</p>
 <table>
-  <tr><th>Common shortcut</th><th>PocketTitan</th></tr>
+  <tr><th>Common shortcut</th><th>LowMemInfer</th></tr>
   <tr><td>Skip experts, or use fewer than the model asks for (lower top-k)</td><td>every routed expert is read and computed</td></tr>
   <tr><td>Swap a missing expert for a cached one, or guess its output</td><td>never: a missing expert is always read from the SSD</td></tr>
   <tr><td>Re-quantize the weights smaller (2-bit, 1-bit)</td><td>the published ISTA-DASLab GSQ file is used exactly as released (3-bit IQ3_XXS)</td></tr>
   <tr><td>Let results change when the cache is small</td><td>1,000 of 1,000 MMLU answers and log-probabilities identical, to the last bit, at any cache size</td></tr>
 </table>
-<p>The same file in llama.cpp, read whole on a 32 GB machine: perplexity 7.22, MMLU 80.0 %. PocketTitan on the 8 GB Mac: 7.27 and 79.4 %. The speed comes from what is read, when, and how: experts stay on the SSD, the most used ones in a 1.5 GB cache, the next ones are read early while the GPU works, and custom Metal kernels compute directly on the published file.</p>
+<p>The same file in llama.cpp, read whole on a 32 GB machine: perplexity 7.22, MMLU 80.0 %. LowMemInfer on the 8 GB Mac: 7.27 and 79.4 %. The speed comes from what is read, when, and how: experts stay on the SSD, the most used ones in a 1.5 GB cache, the next ones are read early while the GPU works, and custom Metal kernels compute directly on the published file.</p>
 
 <p>Follow-up questions can reuse the conversation already processed. In a separate experimental test with a 14,044-token prompt, the engine reused 14,299 tokens including the first response and started the next answer in about 3.4 seconds.</p>
 
@@ -110,31 +112,31 @@
 <table>
   <tr><th>Model</th><th>Fits in 8 GB as is?</th><th>MMLU</th></tr>
   <tr><td>Qwen3-8B (Q4_K_M, about 5 GB)</td><td>yes</td><td>70.6 %</td></tr>
-  <tr class="us"><td><b>Qwen4-35B with PocketTitan</b></td><td>no, so PocketTitan streams it</td><td><b>79.4 %</b></td></tr>
+  <tr class="us"><td><b>Qwen4-35B with LowMemInfer</b></td><td>no, so LowMemInfer streams it</td><td><b>79.4 %</b></td></tr>
 </table>
-<p>Use a small model when you need fast chat. Use PocketTitan when the answer matters more than the wait: jobs you come back to, coding agents working in the background, private documents with <code>--offline</code>.</p>
+<p>Use a small model when you need fast chat. Use LowMemInfer when the answer matters more than the wait: jobs you come back to, coding agents working in the background, private documents with <code>--offline</code>.</p>
 
 <h2>Fast or exact: every engine chooses</h2>
 <table>
   <tr><th>Engine</th><th>Speed</th><th>Answers</th><th>Memory needed</th></tr>
-  <tr class="us"><td><b>PocketTitan</b></td><td>5.3 tok/s</td><td><b>exact</b></td><td><b>8 GB Mac</b></td></tr>
+  <tr class="us"><td><b>LowMemInfer</b></td><td>5.3 tok/s</td><td><b>exact</b></td><td><b>8 GB Mac</b></td></tr>
   <tr><td>smol-metal</td><td>12.4 tok/s ¹</td><td>approximate</td><td>8 GB Mac</td></tr>
   <tr><td>Strata (Compact)</td><td>6.65 tok/s ²</td><td>approximate</td><td>8 GB PC with NVIDIA</td></tr>
   <tr><td>llama.cpp, mlx-lm</td><td>fast</td><td>exact</td><td>most of the model in memory</td></tr>
   <tr><td>DwarfStar (ds4), Swiftlet</td><td>fast ¹</td><td>exact</td><td>16-24 GB or more</td></tr>
 </table>
-<p class="note">PocketTitan reached 4.51 tok/s in one separate free-generation run (58 input tokens, 256 output tokens, thinking off, Codex open). These figures come from different machines and workloads. ¹ the authors' own numbers, not reproduced by us. ² measured by us on a PC with 8 GiB.</p>
+<p class="note">LowMemInfer reached 4.51 tok/s in one separate free-generation run (58 input tokens, 256 output tokens, thinking off, Codex open). These figures come from different machines and workloads. ¹ the authors' own numbers, not reproduced by us. ² measured by us on a PC with 8 GiB.</p>
 
 <h2 id="start">Quick start</h2>
 <p>Use an Apple Silicon Mac with Git, Python 3.12 or newer and 40 GB free for a new model. Choose one installation method.</p>
 <h3>With an AI assistant</h3>
 <p>Paste this into Codex, Claude Code or Cursor on your Mac.</p>
-<pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code id="install-prompt">Install PocketTitan on my Mac from https://github.com/ferdinandobons/pockettitan.
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code id="install-prompt">Install LowMemInfer on my Mac from https://github.com/ferdinandobons/lowmeminfer.
 Reuse my checkout and model files if available. Follow AGENTS.md.
 Check disk space and ask before downloading Qwen4 and its n-gram table
 from Hugging Face (ISTA-DASLab, about 37 GB including tokenizer files).
 After I agree, use sh scripts/install.sh --download-model.
-Verify the model with doctor and check that pockettitan works in a new
+Verify the model with doctor and check that lowmeminfer works in a new
 Terminal window outside the project. Tell me how to start a chat.</code></pre>
 <button class="btn" type="button" id="copy-install" aria-live="polite">Copy prompt</button>
 <script>
@@ -155,30 +157,30 @@ document.getElementById("copy-install").addEventListener("click", async function
 </script>
 <h3>Manually</h3>
 <p>Run these commands in Terminal and type <b>y</b> to accept the model download. Setup adds a shortcut to your shell profile.</p>
-<pre><code>git clone https://github.com/ferdinandobons/pockettitan.git ~/PocketTitan &amp;&amp;
-cd ~/PocketTitan &amp;&amp;
+<pre><code>git clone https://github.com/ferdinandobons/lowmeminfer.git ~/LowMemInfer &amp;&amp;
+cd ~/LowMemInfer &amp;&amp;
 sh scripts/install.sh</code></pre>
-<p>Once you see <b>ready</b>, open a new Terminal window in any folder. Type <code>pockettitan</code> to chat or <code>pockettitan --offline</code> to disable web and file tools.</p>
-<p>The server works with chat apps, scripts and coding agents (Claude Code, Codex CLI, OpenCode, Cline, Zed and more). Setup for each one: <a href="https://github.com/ferdinandobons/pockettitan/blob/main/docs/USAGE.md">docs/USAGE.md</a>.</p>
+<p>Once you see <b>ready</b>, open a new Terminal window in any folder. Type <code>lowmeminfer</code> to chat or <code>lowmeminfer --offline</code> to disable web and file tools.</p>
+<p>The server works with chat apps, scripts and coding agents (Claude Code, Codex CLI, OpenCode, Cline, Zed and more). Setup for each one: <a href="https://github.com/ferdinandobons/lowmeminfer/blob/main/docs/USAGE.md">docs/USAGE.md</a>.</p>
 
 <h2 id="faq">FAQ</h2>
 <h3>Can I run a 35B model on an 8 GB Mac?</h3>
-<p>Yes. PocketTitan runs Qwen4-35B-A3B (36.81 GB on disk including the n-gram table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at 5.3 tokens/s on a fixed code sequence. Only 3B of the 35B parameters work on each word, so the engine keeps the rest on the SSD and reads the experts it needs while the GPU works.</p>
+<p>Yes. LowMemInfer runs Qwen4-35B-A3B (36.81 GB on disk including the n-gram table) on a MacBook Air M2 with 8 GB, using about 4 GB of memory, at 5.3 tokens/s on a fixed code sequence. Only 3B of the 35B parameters work on each word, so the engine keeps the rest on the SSD and reads the experts it needs while the GPU works.</p>
 <h3>Is the output the same as the original model?</h3>
 <p>Yes, the same as the published file (ISTA-DASLab GSQ, 3-bit IQ3_XXS) read whole: 1,000 of 1,000 MMLU answers and log-probabilities are identical at any cache size. No expert is skipped or replaced and the weights are not re-quantized.</p>
 <h3>How is it different from llama.cpp, Ollama, LM Studio or mlx-lm?</h3>
-<p>They are made for models that fit in memory, and there they are faster. On an 8 GB Mac this model does not fit. PocketTitan is built for that case: it streams experts from the SSD and keeps the most used ones in a 1.5 GB cache.</p>
+<p>They are made for models that fit in memory, and there they are faster. On an 8 GB Mac this model does not fit. LowMemInfer is built for that case: it streams experts from the SSD and keeps the most used ones in a 1.5 GB cache.</p>
 <h3>Does it work with coding agents and chat apps?</h3>
-<p>Yes. pockettitan serve speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and tool calling. It works with Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebUI and others.</p>
+<p>Yes. lowmeminfer serve speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and tool calling. It works with Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebUI and others.</p>
 <h3>Does it need the internet?</h3>
-<p>After downloading the model, use pockettitan --offline for local-only chat. Standard interactive GSQ chat can send queries to Bing and open public HTTPS pages automatically.</p>
+<p>After downloading the model, use lowmeminfer --offline for local-only chat. Standard interactive GSQ chat can send queries to Bing and open public HTTPS pages automatically.</p>
 <h3>Which Macs are supported?</h3>
 <p>Apple Silicon Macs (M1 or newer). It is measured on a MacBook Air M2 with 8 GB. Intel Macs, Windows and Linux are not supported.</p>
 
 <footer>
-  PocketTitan is open source (MIT). Model weights: Qwen (Qwen4-35B-A3B) and ISTA-DASLab (the GSQ file).
-  · <a href="https://github.com/ferdinandobons/pockettitan">GitHub</a>
-  · <a href="https://github.com/ferdinandobons/pockettitan/blob/main/docs/ENGINEERING.md">How it is built</a>
+  LowMemInfer is open source (MIT). Model weights: Qwen (Qwen4-35B-A3B) and ISTA-DASLab (the GSQ file).
+  · <a href="https://github.com/ferdinandobons/lowmeminfer">GitHub</a>
+  · <a href="https://github.com/ferdinandobons/lowmeminfer/blob/main/docs/ENGINEERING.md">How it is built</a>
 </footer>
 </div>
 </body>

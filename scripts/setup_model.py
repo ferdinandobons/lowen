@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / ".venv/bin/pockettitan"
+CLI = ROOT / ".venv/bin/lowmeminfer"
 MODEL = "Qwen4-35B-A3B-GSQ"
 MAIN = MODEL + "-RCO-IQ3_XXS"
 TABLE = "Qwen4-35B-A3B-ngram"
@@ -59,20 +59,20 @@ def download(base):
 
 def setup(approved=False):
     base = Path.home() / "models"
-    custom = os.environ.get("POCKETTITAN_MODEL")
+    custom = os.environ.get("LOWMEMINFER_MODEL")
     if custom == "":
-        os.environ.pop("POCKETTITAN_MODEL", None)
+        os.environ.pop("LOWMEMINFER_MODEL", None)
     model = Path(custom).expanduser() if custom else base / MODEL
     if custom or model.exists():
         if not (model / "config.json").is_file():
             raise OSError(f"Check {model}. No config.json found. Existing folders are preserved. "
-                          "Check POCKETTITAN_MODEL or see docs/MAC_QUICKSTART.md, step 2.")
+                          "Check LOWMEMINFER_MODEL or see docs/MAC_QUICKSTART.md, step 2.")
     else:
         subprocess.run([str(CLI), "doctor"], check=True)
-        print(f"\nPocketTitan needs a model. Default folder: {model}")
+        print(f"\nLowMemInfer needs a model. Default folder: {model}")
         print("Hugging Face · ISTA-DASLab Qwen4-35B-A3B GSQ IQ3_XXS (15.05 GB) "
               "+ Q8_0 n-gram table (21.76 GB) + mlx-community configuration (23 MB).")
-        print("About 37 GB on disk. Existing files elsewhere? Set POCKETTITAN_MODEL to their folder.")
+        print("About 37 GB on disk. Existing files elsewhere? Set LOWMEMINFER_MODEL to their folder.")
         volume = base if base.is_dir() else base.parent
         credit = 0
         staged = base / ("." + MODEL + ".setup")
@@ -110,8 +110,8 @@ def setup(approved=False):
         download(base)
     print(f"Checking model files in {model} ...", flush=True)
     subprocess.run([str(CLI), "doctor", "--model", str(model), "--disk-test"], check=True)
-    print("\nOpen a new Terminal window and type pockettitan.")
-    print("Chat can search the web automatically. For private prompts use pockettitan --offline")
+    print("\nOpen a new Terminal window and type lowmeminfer.")
+    print("Chat can search the web automatically. For private prompts use lowmeminfer --offline")
 
 
 if __name__ == "__main__":

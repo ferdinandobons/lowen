@@ -5,7 +5,7 @@ import numpy as np
 
 try:
     import mlx.core as mx
-    from pockettitan.fast_mlx import _unpack_router
+    from lowmeminfer.fast_mlx import _unpack_router
 except ImportError:
     mx = None
 

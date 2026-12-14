@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from pockettitan import chat_sessions as cs
+from lowmeminfer import chat_sessions as cs
 
 
 @unittest.skipUnless(sys.platform == "darwin", "Darwin record locks")
@@ -14,13 +14,13 @@ class ChatSessions(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        env = patch.dict(os.environ, POCKETTITAN_HOME=folder.name)
+        env = patch.dict(os.environ, LOWMEMINFER_HOME=folder.name)
         env.start()
         self.addCleanup(env.stop)
 
     def start_chat(self):
         child = subprocess.Popen([sys.executable, "-c", """
-from pockettitan.chat_sessions import admission
+from lowmeminfer.chat_sessions import admission
 import time
 with admission() as allowed:
     print(allowed, flush=True)
@@ -69,7 +69,7 @@ with admission() as allowed:
         try:
             child = subprocess.Popen([sys.executable, "-c", """
 import signal, time
-from pockettitan.chat_sessions import terminal_lifetime, admission
+from lowmeminfer.chat_sessions import terminal_lifetime, admission
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
 with terminal_lifetime(True), admission() as allowed:
     print(allowed, flush=True)

@@ -8,5 +8,7 @@ results/raw/
 
 # large regenerable traces (bench/runahead_trace.py)
 results/traces/ra_*.json
-pockettitan/_build/
+lowmeminfer/_build/
 scratch/
+
+.DS_Store

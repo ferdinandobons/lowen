@@ -15,8 +15,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pockettitan import autoconfig as ac  # noqa: E402
-from pockettitan import generate as g  # noqa: E402
+from lowmeminfer import autoconfig as ac  # noqa: E402
+from lowmeminfer import generate as g  # noqa: E402
 from tests.test_cli import EOS, FakeEngine, FakeTok, collect, session  # noqa: E402
 
 try:
@@ -114,7 +114,7 @@ class Bugs(unittest.TestCase):
         if mx is None:
             return
         from mlx_lm.models.cache import KVCache, QuantizedKVCache, save_prompt_cache
-        from pockettitan.mlx_qwen4 import AttnCache
+        from lowmeminfer.mlx_qwen4 import AttnCache
         kv = mx.zeros((1, 2, 8, 64))
         saved = AttnCache(KVCache(), KVCache())  # keys and values not quantized
         saved.caches[0].update_and_fetch(kv, kv)
@@ -198,7 +198,7 @@ class Bugs(unittest.TestCase):
     @unittest.skipIf(mx is None or gguf is None, "needs MLX and gguf-py")
     def test_b10_matvec_selftest(self):
         """The kernels' 32-wide simd_sum is checked by one tiny matvec at first use, which fails loudly when wrong."""
-        from pockettitan import gguf_kernels as gk
+        from lowmeminfer import gguf_kernels as gk
         gk.selftest()  # this GPU: passes
         self.assertIs(gk._selftest_state, True)
         half = lambda *a: gk.matvec(*a) * 0.5  # noqa: E731  (a GPU summing half the lanes)
