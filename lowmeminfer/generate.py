@@ -531,40 +531,62 @@ GSQ_SKELETON_GB = 1.9  # measured: resident 1.88 GB after load with --dense --sk
 GSQ_AUTO_CACHE_GB = 12.1  # keep the existing automatic cache ceiling
 # IQ3_XXS payload plus fast_mlx._slot_bytes alignment allowance for all 40 x 256 experts.
 GSQ_SLOT_CAPACITY_GB = (12_108_955_648 + 40 * 256 * 16_384) / 1e9
-GSQ_FREE_GB = 6.5  # estimate: what the expert cache leaves to macOS, the apps, the KV cache and MLX on any Mac
+GSQ_FREE_GB = 6.5  # installed-memory ceiling, before checking current availability
+GSQ_HEADROOM_GB = 0.5  # initial estimate for other apps beyond model, full KV and MLX overhead
 
 
 def configure_gsq(hw, m, o):
-    """GSQ GGUF settings: exact (no skip rule, no substitutes). Expert cache: 1.5 GB on an 8 GB Mac (the measured best of
-    C2(b): 1.89 GB read 15 % less but swapped more), else total RAM - 6.5 GB (estimate), capped at 12.1 GB."""
+    """Plan exact GSQ inference once, before loading. Both doctor and startup use this snapshot."""
     for name in ("skip_tau", "sub_ranks", "prefill_tau"):
         if getattr(o, name):
             raise UserError(f"--{name.replace('_', '-')}: the GSQ path is exact (no skip rule)")
     if o.vram_gb is not None or o.runahead:
         raise UserError("on Apple Silicon there is no separate VRAM tier and no runahead: use --ram-gb")
-    cfg, total = m["cfg"], hw["ram"]["total_gb"]
+    def fail(reason):
+        return None, dict(ok=False, reason=reason, warnings=[]), None, reason
+
+    cfg, ram = m["cfg"], hw["ram"]
+    total, available = ram.get("total_gb"), ram.get("avail_gb")
+    if total is None or not math.isfinite(total) or total <= 0:
+        return fail("Could not measure installed RAM. Retry in a regular macOS terminal.")
+    valid = available is not None and math.isfinite(available) and 0 <= available <= total
+    if not valid and o.ram_gb is None:
+        return fail("Could not measure available RAM. Retry in a regular macOS terminal or set --ram-gb explicitly.")
+
     top = ctx_top(cfg, "mlx")
-    small = int(os.environ.get("PT_MAX_CTX") or 16384)  # R1-A: 32768 under test on < 12 GB (behind this flag)
+    small = int(os.environ.get("PT_MAX_CTX") or 16384)
     ctx = o.max_ctx if o.max_ctx != AUTO_CTX else min(top, small if total < 12 else 65536)
     if not MIN_CTX <= ctx <= top:
         raise UserError(f"--max-ctx must be between {MIN_CTX} and {top}")
-    if o.ram_gb is not None:
-        cache = o.ram_gb
-    else:
-        cache = 1.5 if total < 12 else min(GSQ_AUTO_CACHE_GB, total - GSQ_FREE_GB)
-    # B5: the unified-memory budget check of the other Mac paths (check_budgets): skeleton + KV cache + overhead + cache
-    kv = kv_gb(cfg, ctx, "mlx")
+
     bmi = dict(resident_gb=GSQ_SKELETON_GB, N_e_gb=GSQ_SLOT_CAPACITY_GB)
-    fixed = GSQ_SKELETON_GB + kv + ac.overheads(bmi, "unified")[1]
-    caps = [c for c in (o.budget_gb, o.ram_budget_gb) if c is not None]
-    if o.ram_gb is None and caps and cache > min(caps) - fixed:  # automatic cache: fit it to the user's budget
-        cache = math.floor((min(caps) - fixed) * 100) / 100
-        if cache < ac.MIN_RAM_TIER_GB:
-            why = (f"the GSQ model needs {fixed + ac.MIN_RAM_TIER_GB:.2f} GB (skeleton {GSQ_SKELETON_GB} + KV cache "
-                   f"{kv:.2f} ({ctx} tokens) + overhead + the smallest expert cache {ac.MIN_RAM_TIER_GB}), more than "
-                   f"the budget of {min(caps):g} GB")
-            return None, dict(ok=False, reason=why, warnings=[]), None, why
-    cache = round(max(0.5, cache), 2)
+    base = GSQ_SKELETON_GB + ac.overheads(bmi, "unified")[1]
+    cap = min((c for c in (o.budget_gb, o.ram_budget_gb) if c is not None), default=math.inf)
+    minimum = ac.MIN_RAM_TIER_GB
+    warnings = []
+    if o.ram_gb is None:
+        # Keep the measured 8 GB ceiling. Never add swap space to the memory estimate.
+        ceiling = 1.5 if total < 12 else min(GSQ_AUTO_CACHE_GB, total - GSQ_FREE_GB)
+        limit = min(cap, available - GSQ_HEADROOM_GB)
+        initial_ctx = ctx
+        if o.max_ctx == AUTO_CTX:
+            while ctx > 4096 and base + kv_gb(cfg, ctx, "mlx") + minimum > limit:
+                ctx = max(4096, ctx // 2)
+        if ctx < initial_ctx:
+            warnings.append(f"Reduced automatic context to {ctx} tokens to save memory.")
+
+    kv = kv_gb(cfg, ctx, "mlx")
+    fixed = base + kv
+    if o.ram_gb is not None:
+        cache = max(minimum, o.ram_gb)
+    else:
+        if fixed + minimum > cap + 1e-6:
+            return fail(f"The GSQ model needs {fixed + minimum:.2f} GB including {ctx} tokens of context and "
+                        f"the smallest expert cache, more than the budget of {cap:g} GB.")
+        if fixed + minimum > available + 1e-6:
+            return fail(f"Only {available:.2f} GB is available. The smallest cache with {ctx} tokens of context "
+                        f"needs an estimated {fixed + minimum:.2f} GB. Close other apps and retry.")
+        cache = max(minimum, math.floor((min(ceiling, limit - fixed) + 1e-9) * 100) / 100)
     check_budgets(o, bmi, "mlx", 0.0, cache, kv)
     history = o.prefetch_history
     if history is None:
@@ -572,20 +594,15 @@ def configure_gsq(hw, m, o):
     if history and os.environ.get("LOWMEMINFER_MLX_BATCH") == "1":
         raise UserError("--prefetch-history requires single-token decoding. Disable LOWMEMINFER_MLX_BATCH.")
     st = dict(engine="mlx", cache_gb=cache, max_ctx=ctx, gsq=m["gsq"], prefetch_history=history)
-    warnings = []
-    available = hw["ram"].get("avail_gb")
-    # Larger tiers are estimates. Show the risk without silently changing a requested cache or context.
     estimate = fixed + min(cache, GSQ_SLOT_CAPACITY_GB)
-    if total >= 12 and available is not None and 0 <= available and round(available, 2) < round(estimate, 2):
-        hint = "Close other apps to free memory."
-        if available >= fixed + ac.MIN_RAM_TIER_GB:
-            if o.ram_gb is not None and cache > ac.MIN_RAM_TIER_GB:
-                hint = "Close other apps or reduce --ram-gb."
-            elif o.ram_gb is None:
-                flag = "--budget-gb" if o.budget_gb is not None else "--ram-budget-gb"
-                hint = f"Close other apps or lower the memory budget with {flag}."
+    if not valid:
+        warnings.append("Available RAM is unknown. Check memory pressure before using this cache.")
+    elif estimate > available + 1e-6:
+        hint = "Close other apps or reduce --ram-gb." if cache > minimum else "Close other apps to free memory."
         warnings.append(f"At full context the estimated memory use is {estimate:.2f} GB. "
-                        f"Only {available:.2f} GB is available now. {hint}")
+                        f"Only {available:.2f} GB is available now. macOS may swap. {hint}")
+    elif o.ram_gb is None and estimate > available - GSQ_HEADROOM_GB + 1e-6:
+        warnings.append("The smallest expert cache leaves little free memory. Close other apps if the Mac slows down.")
     pl = dict(ok=True, warnings=warnings, ram_gb=cache)
     mi = dict(resident_gb=GSQ_SKELETON_GB, kv_gb=round(kv, 2))
     return st, pl, mi, None

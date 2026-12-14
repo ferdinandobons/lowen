@@ -21,7 +21,9 @@ PARTS = (
     ("Other model weights", WEIGHTS, r"^(?!blk\.40\.)(?!.*_exps\.weight$)"),
     ("Q8_0 n-gram table", NGRAM, "per_layer_token_embd"),
 )
-RESUME = "Run sh scripts/install.sh model from the project folder to continue."
+LAUNCHER = os.environ.get("LOWMEMINFER_LAUNCHER") == "1"
+RESUME = ("Return to LowMemInfer and choose Set Up Model again." if LAUNCHER else
+          "Run sh scripts/install.sh model from the project folder to continue.")
 
 
 def download(base):
@@ -110,6 +112,9 @@ def setup(approved=False):
         download(base)
     print(f"Checking model files in {model} ...", flush=True)
     subprocess.run([str(CLI), "doctor", "--model", str(model), "--disk-test"], check=True)
+    if LAUNCHER:
+        print("\nReturn to LowMemInfer and choose Open Chat.")
+        return
     print("\nOpen a new Terminal window and type lowmeminfer.")
     print("Chat can search the web automatically. For private prompts use lowmeminfer --offline")
 

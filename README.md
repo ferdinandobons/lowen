@@ -13,7 +13,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#results-in-detail">Benchmarks</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="docs/POSITIONING.md">Who it’s for</a>
+  <a href="docs/POSITIONING.md">Who it’s for</a> ·
+  <a href="docs/BENCHMARK.md">Check your Mac</a>
 </p>
 
 | Test machine | RAM during generation | Decode speed | MMLU (1,000 questions) |
@@ -81,7 +82,11 @@ export LOWMEMINFER_MODEL="/path/to/model-folder"
 
 </details>
 
-On larger Macs, `lowmeminfer doctor` warns when the estimated memory needed at full context exceeds available RAM. You can set a smaller memory budget without changing the model.
+**Your Mac, your available RAM.** When Qwen4 GSQ starts, LowMemInfer checks how much memory is available right now. It can reduce the expert cache and the automatic context length to leave room for other apps. If even the smallest automatic plan exceeds the estimate, it explains what to do. The check works offline.
+
+Run `lowmeminfer benchmark` for a short local check. [Sharing a result on GitHub](docs/BENCHMARK.md) is optional. No background telemetry or GitHub account is required.
+
+Prefer buttons? The [experimental macOS launcher](macos/README.md) opens setup, chat, checks and the API server in Terminal. It is currently a developer build. For more complex tasks, [connect a coding agent](docs/USAGE.md#coding-agents).
 
 [Using a 16 GB Mac? Check the automatic cache settings and memory budget.](docs/MAC_QUICKSTART.md#can-i-use-a-16-gb-apple-silicon-mac)
 
@@ -144,7 +149,7 @@ LowMemInfer on the 8 GB Mac gives 7.27 and 79.4 %. The small gap is number preci
 work (details in [Results](#results-in-detail)).
 
 **Where the speed comes from:** what is read, when, and how. The model's experts stay on the SSD; the ones used most stay
-in a 1.5 GB cache; the next ones are read early, while the GPU works; custom Metal kernels compute directly on the
+in a cache sized at startup (1.5 GB in our reference run). The next ones are read early, while the GPU works; custom Metal kernels compute directly on the
 published file. Everything we built and measured: **[docs/ENGINEERING.md](docs/ENGINEERING.md)**.
 
 ## Why not just a small model?
@@ -312,7 +317,7 @@ The engine keeps the published GSQ weights and computes every routed expert. Oth
 
 **How is it different from llama.cpp, Ollama, LM Studio or mlx-lm?**
 LowMemInfer targets a specific case, running a model much larger than unified memory. It streams experts from the SSD
-and keeps frequently used ones in a 1.5 GB cache on the 8 GB Mac. We have yet to benchmark every engine on that same setup.
+and keeps frequently used ones in a cache of up to 1.5 GB by default on the 8 GB Mac. We have yet to benchmark every engine on that same setup.
 
 **Does it work with coding agents and chat apps?**
 Yes. `lowmeminfer serve` speaks the OpenAI API (Chat Completions and Responses) and the Anthropic API, with streaming and

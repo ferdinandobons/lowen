@@ -21,6 +21,14 @@ new message. The whole conversation is read again after an error or an answer wi
 `serve`, the client sends the conversation back as text: Qwen3-MoE re-reads from the first difference, Qwen3-Next
 re-reads everything unless the text matches exactly.
 
+## Local memory planning
+
+On Apple Silicon, `lowmeminfer doctor` reports chip information from a bundled offline catalogue when known. Use `--model PATH` to preview a plan. The Qwen4 GSQ engine sizes its cache and automatic context before loading. Close other apps and retry if the smallest plan exceeds the memory available. Long prompts can need extra working space. The cache does not resize during a conversation.
+
+The local profile stores rounded available RAM for up to 20 successful interactive GSQ chat starts in `~/.lowmeminfer/profiles/startup-memory.json` (or under `LOWMEMINFER_HOME`). The text version of doctor shows the median and maximum. These observations stay on the Mac and do not override the live estimate. Set `LOWMEMINFER_PROFILE=0` to disable this history and expert profiles.
+
+[Run a local benchmark and review optional sharing](BENCHMARK.md).
+
 ## Install
 
 Python 3.12 or newer, in a virtual environment, from the repository directory. LowMemInfer is not on PyPI.
@@ -102,7 +110,7 @@ Cache sizes and engine options are chosen from the memory that is free when you 
 | `--quality exact` / `balanced` / `fast` | `exact` (default) never skips anything: the answers are the published model's. `balanced` and `fast` are optional faster modes: they skip the parts of the model that matter least when those are not in memory. Measured cost on Qwen4-35B: a little skipping took a 1,000-question test from 77.3 % to 76.5 %; more skipping costs much more (docs/ENGINEERING.md). |
 | `--prefetch-history`, `--no-prefetch-history` | Experimental GSQ filter for speculative SSD reads during single-token generation. After repeated wrong guesses, defer the read until the router requests it. All selected experts still run. Off by default. Explicit flags override `PT_PREFETCH_HISTORY`. Check with `lowmeminfer doctor --model ~/models/Qwen4-35B-A3B-GSQ --prefetch-history`. |
 | `--vram-gb`, `--ram-gb` | size of the expert caches |
-| `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | budget for estimated memory use. Actual memory can vary. On larger Macs, GSQ warns if available RAM is below the full-context estimate. |
+| `--budget-gb`, or `--ram-budget-gb` and `--vram-budget-gb` | budget for estimated memory use. Actual memory can vary. Automatic GSQ plans use available memory at startup. A manual expert cache overrides automatic sizing and may trigger a warning. |
 | `--max-ctx` | prompt + answer length in tokens, or `auto`: all CLI commands default to `auto`. Qwen4 GSQ uses up to 16,384 tokens on an 8 GB Mac. More context leaves less memory for the expert cache |
 | `--skip-tau`, `--runahead`, `--cpu-threads`, `--no-cpu-experts`, `--os-cache` | engine details, see `--help` |
 | `--temperature`, `--top-p`, `--top-k`, `--seed` | default: the model's `generation_config.json`; `--temperature 0` is greedy, as in the benchmarks |

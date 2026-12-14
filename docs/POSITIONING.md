@@ -27,7 +27,7 @@ Across 1,000 MMLU questions, changing the expert cache size and enabling or disa
 ## How this guides development
 
 1. **Protect the 8 GB experience.** Check speed, peak memory, swap activity and answer quality on the reference Mac before changing defaults. Keep installation and first use simple.
-2. **Choose a starting configuration that fits.** We plan to use current memory availability alongside installed RAM, leave room for macOS and other apps, and explain when a model cannot fit safely.
+2. **Choose a starting configuration that fits.** The automatic Qwen4 GSQ plan checks installed and available memory at startup. It can reduce the cache and context or explain why there is too little room. [Check your Mac offline](BENCHMARK.md).
 3. **Adapt as workloads change.** We want to release cache memory when other apps need it and grow the cache again when doing so improves speed. Live resizing is a development goal.
 4. **Verify each new configuration.** Test with other apps open and closed. Publish results with the chip, RAM, model and workload so readers can judge whether they apply to their Mac.
 

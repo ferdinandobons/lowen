@@ -711,14 +711,14 @@ class Commands(Temp):
         model = dict(cfg=cfg, gsq={"gguf": "example.gguf"}, id="test", problems=[], unpacked=None)
         hw = dict(ram=dict(total_gb=16 * 2**30 / 1e9, avail_gb=8))
         st, plan, _, _ = g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))
-        self.assertEqual(st["cache_gb"], 10.68)
-        self.assertIn("--ram-budget-gb", plan["warnings"][0])
+        fixed = g.GSQ_SKELETON_GB + g.kv_gb(cfg, st["max_ctx"], "mlx") + g.ac.RAM_OVERHEAD_GB
+        self.assertLessEqual(st["cache_gb"] + fixed + g.GSQ_HEADROOM_GB, 8)
+        self.assertEqual(plan["warnings"], [])
         for opt in (g.Options(ram_budget_gb=7), g.Options(ram_gb=2)):
             self.assertEqual(g.configure_gsq(hw, model, opt)[1]["warnings"], [])
         self.assertIn("reduce --ram-gb", g.configure_gsq(hw, model, g.Options(ram_gb=8))[1]["warnings"][0])
-        warning, = g.configure_gsq(hw, model, g.Options(budget_gb=10, max_ctx=g.AUTO_CTX))[1]["warnings"]
-        self.assertIn("--budget-gb", warning)
-        self.assertNotIn("--ram-budget-gb", warning)
+        with_cap = g.configure_gsq(hw, model, g.Options(budget_gb=10, max_ctx=g.AUTO_CTX))
+        self.assertEqual(with_cap[0]["cache_gb"], st["cache_gb"])
         over = g.Options(ram_gb=32)
         capped = g.Options(ram_gb=g.GSQ_SLOT_CAPACITY_GB)
         self.assertEqual(g.configure_gsq(hw, model, over)[1]["warnings"],
@@ -737,6 +737,7 @@ class Commands(Temp):
         self.assertNotIn("--ram-gb", warning)
         same = dict(ram=dict(total_gb=17.18, avail_gb=14.128))
         self.assertFalse(g.configure_gsq(same, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
+        # Explicit cache requests are honored, so the warning must reach the CLI.
         pf = dict(engine="mlx", status="tested", problems=[], notes=[])
         with (mock.patch.object(g, "probe_hw", return_value=hw),
               mock.patch.object(g, "check_platform", return_value=pf),
@@ -746,12 +747,12 @@ class Commands(Temp):
             for flags in ([], ["--verbose"], ["--quiet"]):
                 buf = io.StringIO()
                 with contextlib.redirect_stderr(buf), self.assertRaisesRegex(g.UserError, "stop before load"):
-                    cli.prepare(args("-m", "test", "--offline", *flags))
+                    cli.prepare(args("-m", "test", "--offline", "--ram-gb", "8", *flags))
                 err = buf.getvalue()
                 self.assertEqual(err.count("At full context"), int("--quiet" not in flags))
         hw["ram"]["total_gb"] = 8.59
         hw["ram"]["avail_gb"] = 3
-        self.assertEqual(g.configure_gsq(hw, model, g.Options())[1]["warnings"], [])
+        self.assertTrue(g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
 
     def test_verbose_commands(self):
         rc, out, err = self.chat(session("hello"), "/thinking off", "/thinking show", "/stats", "/help", "hi")

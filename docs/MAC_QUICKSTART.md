@@ -107,7 +107,7 @@ To connect an app or coding agent, exit chat first and follow [the local server 
 
 ### Can I use a 16 GB Apple Silicon Mac?
 
-Yes. Start with `lowmeminfer`. The automatic GSQ plan uses total memory to size the expert cache.
+Yes. Start with `lowmeminfer`. The automatic GSQ plan uses both installed and currently available memory to size the expert cache and context at startup.
 More space can reduce SSD reads. We have measured speed only on the 8 GB M2 Air.
 
 If other apps need memory, preview a smaller plan without loading the model:
@@ -122,6 +122,8 @@ including the context and expert cache. Actual memory can vary. To set only the 
 `lowmeminfer --ram-gb 4` instead. An available-memory warning reflects conditions at startup.
 
 ## 4. Measure the speed yourself (optional)
+
+For a quick offline check, run `lowmeminfer benchmark`. See [how to read your report](BENCHMARK.md). No upload is required.
 
 Exit any running chat with `/exit` first. Run one test at a time from the project folder.
 

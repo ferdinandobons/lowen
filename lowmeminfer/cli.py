@@ -68,10 +68,14 @@ def prepare(a):
         raise UserError(m["unpacked"])
     st, pl, _, why = g.configure(hw, m, pf["engine"], options(a))
     if st is None:
+        if m.get("gsq"):
+            raise UserError(f"no configuration fits: {why}")
         raise UserError(f"no configuration fits: {why}\n  (free some memory, or set --vram-gb and --ram-gb yourself)")
     if why:
         eprint(f"⚠️  warning: using your --vram-gb / --ram-gb although the planner finds no room: {why}")
     brief_ = getattr(a, "cmd", None) is None and not getattr(a, "verbose", False)  # the chat starts with 3 lines
+    if getattr(a, "cmd", None) is None and st.get("gsq") and sys.stdin.isatty():
+        a.startup_ram = hw["ram"]
     if brief_:
         g.ENGINE_LOG = False
         if pf["status"] != "tested":
@@ -183,12 +187,20 @@ def generate(sess, ids, a, show_progress):
 
 
 # ------------------------------------------------------------------------------------------------- commands ----
+def cmd_benchmark(a):
+    from .benchmark import run
+    return run(a)
+
+
 def cmd_doctor(a):
     hw = g.probe_hw()
     pf = g.check_platform(hw)
     out = dict(os=platform.system(), machine=platform.machine(), python=platform.python_version(), hw=hw,
                torch=g.torch_build(), platform=pf, model=None, settings=None, reason=None)
     ok, pl, mi = not pf["problems"], None, None
+    if sys.platform == "darwin":
+        from .hardware import detect
+        out["hardware"] = detect()
     if a.model:
         try:
             m = g.check_model(a.model, pf["engine"] or "fast")
@@ -212,7 +224,18 @@ def cmd_doctor(a):
         return 0 if ok else 1
     r, gp, c, t = hw["ram"], hw["gpu"], hw["cpu"], out["torch"]
     print(f"system    {out['os']} {out['machine']}, Python {out['python']}")
+    if "hardware" in out:
+        device = out["hardware"]
+        bandwidth = device.get("bandwidth_gbs")
+        hint = f" · {bandwidth} GB/s rated memory bandwidth" if bandwidth else ""
+        print(f"chip      {device['chip']}{hint}")
     print(f"RAM       {r['avail_gb']:.1f} GB available of {r['total_gb']:.1f}")
+    if "hardware" in out:
+        from .hardware import startup_memory
+        history = startup_memory(r)
+        if history:
+            print(f"history   {history['samples']} recent chat starts · available RAM "
+                  f"{history['median_gb']} GB median · {history['max_gb']} GB highest")
     print("GPU       " + (f"{gp['name']}, {gp['free_gb']:.1f} GB free of {gp['total_gb']:.1f}" if gp["kind"] == "cuda"
                           else gp["name"] or "none found"))
     print(f"CPU       {c['physical']} cores" + "".join(f", {k}" for k in ("avx2", "avx512", "neon") if c[k]))
@@ -483,6 +506,9 @@ def cmd_chat(a):
             return 0
         sess = prepare(a)
         try:
+            if getattr(a, "startup_ram", None):
+                from .hardware import startup_memory
+                startup_memory(a.startup_ram, record=True)
             return chat_loop(sess, a, workspace)
         finally:
             sess.close()
@@ -1482,6 +1508,12 @@ def build_parser():
     p.set_defaults(fn=cmd_chat)
     sub = p.add_subparsers(dest="cmd", metavar="COMMAND",
                            parser_class=functools.partial(argparse.ArgumentParser, allow_abbrev=False))
+    b = sub.add_parser("benchmark", parents=[model], help="run a local 64-token Qwen4 check (no upload)")
+    b.add_argument("--save", metavar="FILE", help="save a new JSON report without overwriting existing files")
+    b.add_argument("--share", action="store_true", help="preview and confirm before opening a public GitHub draft")
+    b.add_argument("--max-ctx", type=_ctx, default=g.AUTO_CTX, help="context size for memory planning")
+    b.add_argument("--ram-budget-gb", type=_pos(above=True), help="estimated memory budget in GB")
+    b.set_defaults(fn=cmd_benchmark)
     d = sub.add_parser("doctor", parents=[model, eng], help="check hardware and model, show the chosen settings")
     d.add_argument("--disk-test", action="store_true", help="measure the disk now (reads 64 MB)")
     d.add_argument("--json", action="store_true")
@@ -1532,7 +1564,7 @@ def main(argv=None):
         return 0
     if a.cmd and words[0] != a.cmd:
         p.error("Place the command before its options.")
-    if argv is None and sys.platform == "darwin" and a.cmd in (None, "run", "serve", "doctor", "job"):
+    if argv is None and sys.platform == "darwin" and a.cmd in (None, "run", "serve", "doctor", "job", "benchmark"):
         # An editable installation may live in a lightweight Python outside the project environment.
         from importlib.util import find_spec
         root = Path(__file__).resolve().parents[1]

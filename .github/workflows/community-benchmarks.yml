@@ -1,0 +1,46 @@
+name: Review community benchmarks
+
+on:
+  issues:
+    types: [opened, edited, reopened, closed, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: community-benchmarks
+  cancel-in-progress: false
+
+jobs:
+  summarize:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.issue.title, '[Benchmark] ') ||
+      startsWith(github.event.changes.title.from, '[Benchmark] ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            lowmeminfer
+      - name: Summarize public submissions without logging issue content
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100&sort=created&direction=asc" |
+            jq -c '.[] | select(has("pull_request") | not) | {title,body}' |
+            python3 -I .github/scripts/aggregate.py > candidate.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: community-benchmarks
+          path: candidate.json
+          retention-days: 14
+          if-no-files-found: error

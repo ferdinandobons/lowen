@@ -81,7 +81,9 @@ class Bugs(unittest.TestCase):
         st, pl, mi, why = g.configure_gsq(hw, m, g.Options(ram_budget_gb=2.0))
         self.assertIsNone(st)
         self.assertFalse(pl["ok"])
-        st, pl, mi, why = g.configure_gsq(hw, m, g.Options())  # no budget: the measured default, unchanged
+        # Sufficient available memory preserves the measured 8 GB default.
+        hw["ram"]["avail_gb"] = 6.0
+        st, pl, mi, why = g.configure_gsq(hw, m, g.Options())
         self.assertEqual(st["cache_gb"], 1.5)
 
     def test_packed_prefill_isolates_experimental_cache(self):

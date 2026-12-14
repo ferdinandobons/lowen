@@ -5,6 +5,7 @@
 > exact output (no skipped experts, no extra quantization). Offline inference, MIT license. Interactive lowmeminfer uses --folder FOLDER for confirmed local file reads and creation, automatic web search and public HTTPS page reads. Use --offline to disable tools. OpenAI (chat, Responses) and Anthropic APIs.
 
 ## Docs
+- [Optional local benchmark](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/BENCHMARK.md)
 - [Who it’s for](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/POSITIONING.md)
 - [README](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/README.md): what it is, results, trade-offs, quick start
 - [AGENTS.md](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/AGENTS.md): step-by-step install instructions for AI assistants
