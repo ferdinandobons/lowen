@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LowMemInfer: big AI models on an 8 GB Mac, nothing skipped</title>
+<title>LowMemInfer | Run large language models on Macs with limited RAM</title>
 <meta name="description" content="LowMemInfer runs Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air using about 4 GB of memory, at 5.3 tokens per second on a fixed code sequence. Experts streamed from the SSD, no skipped experts, no extra quantization. Offline, open source (MIT), OpenAI and Anthropic APIs.">
 <link rel="canonical" href="https://ferdinandobons.github.io/lowmeminfer/">
 <link rel="icon" type="image/png" sizes="32x32" href="brand/lowmeminfer/icon-32.png">
@@ -16,14 +16,14 @@
 <meta name="keywords" content="run LLM on 8GB Mac, Qwen4-35B, MacBook Air, Apple Silicon, MLX, Metal, Mixture of Experts, SSD offloading, local LLM, offline AI, OpenAI API, coding agent">
 <meta property="og:site_name" content="LowMemInfer">
 <meta property="og:type" content="website">
-<meta property="og:title" content="LowMemInfer: big AI models on an 8 GB Mac">
+<meta property="og:title" content="LowMemInfer | Run large language models on Macs with limited RAM">
 <meta property="og:description" content="Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air, about 4 GB of memory, 5.3 tokens/s on a fixed code sequence. No skipped experts, no extra quantization, no shortcuts.">
 <meta property="og:url" content="https://ferdinandobons.github.io/lowmeminfer/">
 <meta property="og:image" content="https://ferdinandobons.github.io/lowmeminfer/brand/lowmeminfer/social_preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="LowMemInfer: big AI models on an 8 GB Mac">
+<meta name="twitter:title" content="LowMemInfer | Run large language models on Macs with limited RAM">
 <meta name="twitter:description" content="Qwen4-35B (36.81 GB on disk) on an 8 GB MacBook Air, about 4 GB of memory, 5.3 tokens/s on a fixed code sequence.">
 <meta property="og:image:alt" content="LowMemInfer for Apple Silicon, built with MLX and Metal">
 <meta name="twitter:image" content="https://ferdinandobons.github.io/lowmeminfer/brand/lowmeminfer/social_preview.png">
@@ -79,8 +79,8 @@
 <section class="hero">
   <img src="brand/lowmeminfer/mark.svg" alt="LowMemInfer model block entering memory">
   <div>
-    <h1>Big AI models on an 8&nbsp;GB Mac.</h1>
-    <p class="sub">LowMemInfer runs medium and large language models on Apple Silicon Macs with limited memory. Run Qwen4-35B from SSD without skipping experts or further quantizing the weights. Free and open source, with an offline mode.</p>
+    <h1>Run large language models on Macs with limited RAM.</h1>
+    <p class="sub">LowMemInfer is an open-source inference engine for Apple Silicon. We ran Qwen4-35B locally on an 8 GB M2 MacBook Air by streaming experts from the SSD without skipping any selected experts or further quantizing the weights.</p>
     <a class="btn" href="#start">Quick start</a><a class="btn ghost" href="https://github.com/ferdinandobons/lowmeminfer">View on GitHub</a>
   </div>
 </section>
@@ -180,6 +180,7 @@ sh scripts/install.sh</code></pre>
 <footer>
   LowMemInfer is open source (MIT). Model weights: Qwen (Qwen4-35B-A3B) and ISTA-DASLab (the GSQ file).
   · <a href="https://github.com/ferdinandobons/lowmeminfer">GitHub</a>
+  · <a href="https://github.com/ferdinandobons/lowmeminfer/blob/main/docs/POSITIONING.md">Who it’s for</a>
   · <a href="https://github.com/ferdinandobons/lowmeminfer/blob/main/docs/ENGINEERING.md">How it is built</a>
 </footer>
 </div>

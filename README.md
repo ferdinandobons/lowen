@@ -5,14 +5,15 @@
   </picture>
 </p>
 
-<h3 align="center">Run large models on Macs with limited RAM</h3>
+<h3 align="center">Run large language models on Macs with limited RAM.</h3>
 
-<p align="center">Qwen4-35B on an 8 GB MacBook Air M2 with MLX and Metal.</p>
+<p align="center">Open-source local inference for Apple Silicon. Tested with Qwen4-35B on an 8 GB M2 MacBook Air.</p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#results-in-detail">Benchmarks</a> ·
-  <a href="#how-it-works">How it works</a>
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/POSITIONING.md">Who it’s for</a>
 </p>
 
 | Test machine | RAM during generation | Decode speed | MMLU (1,000 questions) |
