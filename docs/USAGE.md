@@ -111,7 +111,7 @@ In the [Mac app](../macos/README.md#memory-readings), turn on **Smart Memory** b
 
 ### Standalone tools
 
-Run `lowen` with no arguments. Model selection uses `--model`, then `LOWEN_MODEL`, then the installed `~/models/Qwen4-35B-A3B-GSQ` for interactive use. No automatic download. The default file folder is `~/.lowen/files` under the standard Lowen home. Web tools are automatic in interactive GSQ sessions. Use `lowen --offline` for a tool-free conversation. Piped input and other models do not enable tools.
+Run `lowen` with no arguments. Terminal chat checks `--model`, then `LOWEN_MODEL`, then the folder selected in the Mac app. Without an explicit selection it checks `~/models/Qwen4-35B-A3B-GSQ` and then the app-managed download. No automatic download. The default file folder is `~/.lowen/files` under the standard Lowen home. Web tools are automatic in interactive GSQ sessions. Use `lowen --offline` for a tool-free conversation. Piped input and other models do not enable tools.
 
 Experimental `--anticipate` processes only fixed instructions while the terminal buffers your first line. It never reads unfinished input. It can change model scores and generated text, so it is off by default. Early submission can still wait for the remaining preparation.
 
