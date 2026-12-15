@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## [v0.5.0](https://github.com/ferdinandobons/lowen/releases/tag/v0.5.0) · 2026-12-15
+
+### Lowen for Mac
+
+- Install the signed, notarized Mac app from [Lowen.dmg](https://github.com/ferdinandobons/lowen/releases/download/v0.5.0/Lowen.dmg). Apple Silicon and macOS 14+ are required. Tested on macOS 27. The Qwen4 model is separate and needs about 37 GB on disk.
+- Open the DMG, drag Lowen to Applications and choose an existing model or approve the download in Settings. The [quick start](https://github.com/ferdinandobons/lowen#install-the-mac-app) includes Terminal access to the same runtime.
+- Use the same default thinking level, tools and prompt in both interfaces. Local commands require opt-in and approval. Terminal chat recognizes the app’s selected or downloaded model. Use `--no-web`, `--no-files` or `--offline` to limit tools.
+- Check for updates in Settings. Lowen verifies the Developer ID, notarization, version and operating system requirement before installing.
+
 
 - Start the CLI and desktop helper without loading the local HTTP server. The server loads when you run `serve`.
 - Reduce the installed Mac app size, check model files once at launch and cut repeated work while typing or displaying sources.

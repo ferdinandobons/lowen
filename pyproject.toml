@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lowen"
-version = "0.4.0"
+version = "0.5.0"
 description = "Run medium and large language models on Apple Silicon Macs with limited memory"
 readme = "README.md"
 license = "MIT"

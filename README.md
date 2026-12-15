@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ferdinandobons/lowen/releases/latest/download/Lowen.dmg"><strong>Download Lowen for Mac ↓</strong></a> ·
+  <a href="https://github.com/ferdinandobons/lowen/releases/tag/v0.5.0">Latest release · v0.5.0</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#results-in-detail">Benchmarks</a> ·
   <a href="#how-it-works">How it works</a> ·
