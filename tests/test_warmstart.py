@@ -1,6 +1,6 @@
 import json, tempfile, unittest
 from pathlib import Path
-from lowmeminfer.core import warmstart as ws
+from lowen.core import warmstart as ws
 
 
 class WarmStart(unittest.TestCase):
@@ -23,11 +23,11 @@ class WarmStart(unittest.TestCase):
 
     def test_off(self):
         import os
-        os.environ["LOWMEMINFER_PROFILE"] = "0"
+        os.environ["LOWEN_PROFILE"] = "0"
         try:
             self.assertIsNone(ws.profile_path("x/model"))
         finally:
-            del os.environ["LOWMEMINFER_PROFILE"]
+            del os.environ["LOWEN_PROFILE"]
 
 
 class DamagedProfile(unittest.TestCase):

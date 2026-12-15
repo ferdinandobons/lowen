@@ -1,4 +1,4 @@
-"""C1 repacking (lowmeminfer/gguf_dense.py): Q8_0 / Q4_K / Q5_K raw blocks -> MLX affine (group 32) must dequantize to
+"""C1 repacking (lowen/gguf_dense.py): Q8_0 / Q4_K / Q5_K raw blocks -> MLX affine (group 32) must dequantize to
 gguf-py's values exactly; the value-head permutation as llama.cpp's."""
 import unittest
 from unittest.mock import patch
@@ -8,7 +8,7 @@ import numpy as np
 try:
     import gguf
     import mlx.core as mx
-    from lowmeminfer import gguf_dense as gd
+    from lowen import gguf_dense as gd
 except ImportError:
     gd = None
 

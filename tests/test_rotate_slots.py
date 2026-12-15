@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 try:
-    from lowmeminfer import fast_mlx as fm
+    from lowen import fast_mlx as fm
 except ImportError:
     fm = None
 

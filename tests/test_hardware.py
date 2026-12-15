@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from lowmeminfer import hardware
+from lowen import hardware
 
 
 class HardwareTests(unittest.TestCase):
@@ -49,7 +49,7 @@ class LocalHistory(unittest.TestCase):
         import os
         from pathlib import Path
         import tempfile
-        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, LOWMEMINFER_HOME=home, LOWMEMINFER_PROFILE="1"):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, LOWEN_HOME=home, LOWEN_PROFILE="1"):
             ram = dict(total_gb=8.59, avail_gb=3, sensitive="private")
             self.assertIsNone(hardware.startup_memory(ram))
             for n in range(22):
@@ -58,6 +58,6 @@ class LocalHistory(unittest.TestCase):
             path = Path(home) / "profiles/startup-memory.json"
             original = path.read_bytes()
             self.assertNotIn(b"private", original)
-            os.environ["LOWMEMINFER_PROFILE"] = "0"
+            os.environ["LOWEN_PROFILE"] = "0"
             self.assertIsNone(hardware.startup_memory(dict(ram, avail_gb=4), record=True))
             self.assertEqual(path.read_bytes(), original)

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import unittest
 
-from lowmeminfer.community import validate
+from lowen.community import validate
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/aggregate.py"

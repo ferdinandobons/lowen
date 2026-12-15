@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from lowmeminfer.mlx_wired import WiredLimits
+from lowen.mlx_wired import WiredLimits
 
 
 class FakeMLX:
@@ -89,21 +89,21 @@ class LoadFailureTests(unittest.TestCase):
     def test_reset_failure_closes_engine_without_profile_write(self):
         import sys
         from unittest.mock import Mock
-        from lowmeminfer import generate
+        from lowen import generate
 
         backend = Mock()
         engine = backend.MacEngine.return_value
         engine.new_cache.side_effect = MemoryError
-        with patch.dict(sys.modules, {"lowmeminfer.fast_mlx": backend}), self.assertRaises(MemoryError):
+        with patch.dict(sys.modules, {"lowen.fast_mlx": backend}), self.assertRaises(MemoryError):
             generate.MLXEngine("unused", 1.5)
         engine.close.assert_called_once_with(save_profile=False)
 
     def test_session_failure_closes_engine_without_profile_write(self):
         from pathlib import Path
-        from lowmeminfer import generate
+        from lowen import generate
 
-        with (patch("lowmeminfer.tokenizer.load_tokenizer") as load_tok,
-              patch("lowmeminfer.core.warmstart.profile_path", return_value=None),
+        with (patch("lowen.tokenizer.load_tokenizer") as load_tok,
+              patch("lowen.core.warmstart.profile_path", return_value=None),
               patch.object(generate, "MLXEngine") as wrapper,
               patch.object(generate, "_make_session", side_effect=ValueError),
               self.assertRaises(ValueError)):

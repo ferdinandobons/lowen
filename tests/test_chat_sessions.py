@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lowmeminfer import chat_sessions as cs
+from lowen import chat_sessions as cs
 
 
 @unittest.skipUnless(sys.platform == "darwin", "Darwin record locks")
@@ -14,13 +14,13 @@ class ChatSessions(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        env = patch.dict(os.environ, LOWMEMINFER_HOME=folder.name)
+        env = patch.dict(os.environ, LOWEN_HOME=folder.name)
         env.start()
         self.addCleanup(env.stop)
 
     def start_chat(self):
         child = subprocess.Popen([sys.executable, "-c", """
-from lowmeminfer.chat_sessions import admission
+from lowen.chat_sessions import admission
 import time
 with admission() as allowed:
     print(allowed, flush=True)
@@ -62,6 +62,35 @@ with admission() as allowed:
                 self.assertTrue(allowed)
             self.assertEqual(kill.call_count, 1)
 
+    def test_server_conflict_prevents_model_load(self):
+        from lowen import cli
+        old = self.start_chat()
+        args = cli.build_parser().parse_args(["serve", "--model", "unused"])
+        with patch.object(cs, "decide", return_value="cancel"), patch.object(cli, "_serve") as serve:
+            with self.assertRaisesRegex(cli.UserError, "Server cancelled"):
+                cli.cmd_serve(args)
+            serve.assert_not_called()
+        self.assertIsNone(old.poll())
+
+    def test_server_registers_until_shutdown(self):
+        from lowen import cli
+        args = cli.build_parser().parse_args(["serve", "--model", "unused"])
+
+        def admitted():
+            return subprocess.check_output([sys.executable, "-c", """
+from lowen.chat_sessions import admission
+with admission() as allowed:
+    print(allowed)
+"""], stdin=subprocess.DEVNULL, text=True, timeout=5).strip()
+
+        def run_server(_):
+            self.assertEqual(admitted(), "False")
+            return 0
+
+        with patch.object(cli, "_serve", side_effect=run_server):
+            self.assertEqual(cli.cmd_serve(args), 0)
+        self.assertEqual(admitted(), "True")
+
     def test_terminal_disconnect_while_busy(self):
         import pty
         import signal
@@ -69,7 +98,7 @@ with admission() as allowed:
         try:
             child = subprocess.Popen([sys.executable, "-c", """
 import signal, time
-from lowmeminfer.chat_sessions import terminal_lifetime, admission
+from lowen.chat_sessions import terminal_lifetime, admission
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
 with terminal_lifetime(True), admission() as allowed:
     print(allowed, flush=True)

@@ -4,7 +4,7 @@ import socket
 import unittest
 from unittest.mock import patch, Mock
 
-from lowmeminfer import web_fetch as f
+from lowen import web_fetch as f
 
 
 class Fetch(unittest.TestCase):
@@ -53,6 +53,15 @@ class Fetch(unittest.TestCase):
             self.assertNotIn("bad()", result)
             self.assertNotIn("links", result)
             self.assertEqual(conn.return_value.close.call_count, 2)
+
+    def test_scan_beyond_first_page_without_sending_search_terms(self):
+        with patch.object(f, "_Connection") as conn:
+            body = b"<main>" + b"Introduction. " * 600 + b"Expert cache size is adaptive.</main>"
+            conn.return_value.getresponse.return_value = self.response(body=body)
+            result = f.web_fetch("https://example.org/docs", focus="expert cache")
+            self.assertIn("Expert cache size is adaptive.", result)
+            self.assertNotIn("expert cache", str(conn.return_value.request.call_args))
+            self.assertLessEqual(len(result.split("\n",1)[1]), 4096)
 
     def test_cross_site_redirect_and_body_limits(self):
         with patch.object(f, "_Connection") as conn:

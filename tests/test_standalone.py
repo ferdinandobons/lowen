@@ -4,8 +4,8 @@ import io
 from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
-from lowmeminfer import standalone as a
-from lowmeminfer.cli import build_parser, chat_loop
+from lowen import standalone as a
+from lowen.cli import build_parser, chat_loop
 
 
 class Tok:
@@ -95,9 +95,9 @@ class Standalone(unittest.TestCase):
         self.assertEqual(self.approve.call_count,3)
 
     def test_search(self):
-        with patch("lowmeminfer.web_search.web_search", return_value="result") as search:
+        with patch("lowen.web_search.web_search", return_value="result") as search:
             self.turn(call("web_search", (("query","coffee"),)), "answer")
-            search.assert_called_once_with("coffee", provider="bing")
+            search.assert_called_once_with("coffee", provider="parallel")
             self.approve.assert_not_called()
 
     def test_inactive(self):
@@ -113,7 +113,7 @@ class Standalone(unittest.TestCase):
 
     def test_anticipation(self):
         from tests.test_cli import session, collect
-        from lowmeminfer.generate import Think
+        from lowen.generate import Think
         initial = [dict(role="system", content="Use tools if needed.")]
         sess = session("ok", max_ctx=2048, chunk=512)
         think = Think("low")
@@ -155,7 +155,7 @@ class Standalone(unittest.TestCase):
         screen = err.getvalue()
         self.assertEqual(screen.count("approval required"), 1)
         self.assertEqual(screen.count("5.1 tokens/s"), 2)
-        for label in ("3.6 GB RAM", "Mac 25 % free", "/thinking show|hide", "is high", "0 of 16,384"):
+        for label in ("3.9 GB RAM", "Mac 25 % free", "/thinking show|hide", "is high", "0 of 16,384"):
             self.assertIn(label, screen)
         self.assertNotIn("Working", screen)
         self.assertEqual(self.files.method_calls, [])
@@ -239,18 +239,80 @@ class Standalone(unittest.TestCase):
         self.assertEqual(observed[-2], dict(role="tool", content="Created file."))
 
     def test_search_then_fetch_without_approval(self):
-        from lowmeminfer.web_search import _render
+        from lowen.web_search import _render
         output = _render("Bing", [("https://example.org/", ["Example"], ["https://other.org/"])], False)
-        with patch("lowmeminfer.web_search.web_search", return_value=output), \
-                patch("lowmeminfer.web_fetch.web_fetch", return_value="Page extract from https://example.org/") as fetch:
+        with patch("lowen.web_search.web_search", return_value=output), \
+                patch("lowen.web_fetch.web_fetch", return_value="Page extract from https://example.org/") as fetch:
             self.turn(call("web_search", (("query", "example"),)),
                       call("web_fetch", (("url", "https://example.org/"),)), "answer")
-            fetch.assert_called_once_with("https://example.org/")
+            fetch.assert_called_once_with("https://example.org/", focus="example")
             self.approve.assert_not_called()
+
+    def test_after_web_results_one_answer_pass_cannot_send_untrusted_queries(self):
+        from lowen.web_search import SearchResults
+        first = call("web_search", (("query","coffee"),))
+        again = call("web_search", (("query","leak result text"),))
+        output = SearchResults("Use another search", [("Coffee","https://example.org/")])
+        with patch("lowen.web_search.web_search", return_value=output) as lookup:
+            self.turn(first, again, "I could not verify the claim.")
+            lookup.assert_called_once_with("coffee", provider="parallel")
+        self.assertIn("Answer now", self.msgs[-2]["content"])
+        self.assertEqual(self.msgs[-1]["content"], "I could not verify the claim.")
+        with patch("lowen.web_search.web_search", return_value=output) as lookup:
+            with self.assertRaisesRegex(ValueError, "instead of answering"):
+                self.turn(first, first, call())
+            lookup.assert_called_once()
+            self.approve.assert_not_called()
+
+    def test_empty_feed_can_retry_but_rate_limits_stop(self):
+        from lowen.web_search import SearchMiss, _BLOCKED
+        first = call("web_search", (("query","coffee"),))
+        again = call("web_search", (("query","coffee beans"),))
+        with patch("lowen.web_search.web_search", side_effect=[SearchMiss("No results"),"success"]) as lookup:
+            self.turn(first, again, "answer")
+            self.assertEqual(lookup.call_count, 2)
+        with patch("lowen.web_search.web_search", return_value=_BLOCKED) as lookup:
+            self.turn(first, again, "blocked")
+            lookup.assert_called_once()
+        with patch("lowen.web_search.web_search", return_value=SearchMiss("No results")) as lookup:
+            self.turn(first, again, call("web_search", (("query","coffee plant"),)), "answer")
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_local_review_can_find_evidence_beyond_first_six_snippets(self):
+        from lowen.web_search import _render
+        rows = [(f"https://docs.example/{i}", [f"Page {i}"], ["warranties" if i == 9 else "product"])
+                for i in range(10)]
+        results = _render("Parallel", rows, False, "product")
+        self.assertNotIn("warranties", results)
+        with patch("lowen.web_search.web_search", return_value=results) as lookup:
+            self.turn(call("web_search", (("query","product"),)),
+                      call("web_search", (("query","warranties"),)), "answer")
+            lookup.assert_called_once_with("product", provider="parallel")
+        self.assertIn("warranties",self.msgs[-2]["content"])
+        self.assertIn("https://docs.example/9",self.msgs[-2]["content"])
+
+    def test_truncation_does_not_invent_shorter_urls(self):
+        from lowen.web_search import _render
+        urls = ["https://docs.example/page", "https://docs.example/" + "a" * 740]
+        data = _render("Bing", [(u, ["Example"], []) for u in urls], False)
+        review = _render("Parallel", [(u, ["Example"], ["details"]) for u in urls], False).review("details")
+        for result in (data, review):
+            truncated = a.bounded(Tok(), result)
+            self.assertIn(urls[0], truncated)
+            self.assertNotIn("https://docs.example/a", truncated)
+            self.assertIn("[truncated]", truncated)
+
+    def test_cli_date_provider_and_custom_prompt(self):
+        args = build_parser().parse_args(["--search-provider","parallel","--system","Custom"])
+        with patch.object(a.ui, "read_message", side_effect=["Find this", "/exit"]), \
+             patch.object(a, "turn", side_effect=EOFError) as turn, redirect_stderr(io.StringIO()):
+            chat_loop(Session([], "stop"), args, self.files)
+        self.assertEqual(turn.call_args.kwargs["provider"], "parallel")
+        self.assertEqual(turn.call_args.args[1][0]["content"], a.web_policy() + "\nCustom")
 
     def test_user_link_and_unknown_link(self):
         self.msgs.append(dict(role="user", content="Read https://example.org/"))
-        with patch("lowmeminfer.web_fetch.web_fetch", return_value="page") as fetch:
+        with patch("lowen.web_fetch.web_fetch", return_value="page") as fetch:
             self.turn(call("web_fetch", (("url", "https://example.org/"),)), "ok")
             with self.assertRaises(ValueError):
                 self.turn(call("web_fetch", (("url", "https://unknown.example/"),)), "ok")
@@ -275,16 +337,16 @@ class Standalone(unittest.TestCase):
         target = "https://example.org/wiki/Test_(example)"
         for text in [f"[Read]({target}#notes).", f"Read {target}.", f"Read `{target}`"]:
             self.msgs = [dict(role="user", content=text)]
-            with patch("lowmeminfer.web_fetch.web_fetch", return_value="page") as fetch:
+            with patch("lowen.web_fetch.web_fetch", return_value="page") as fetch:
                 self.turn(call("web_fetch", (("url", target),)), "ok")
                 fetch.assert_called_once_with(target)
 
     def test_no_fetch_from_unrelated_bing_feed(self):
-        from lowmeminfer.web_search import _rss
+        from lowen.web_search import _rss
         output = _rss("<rss><channel><item><title>Train tickets</title>"
                       "<link>https://example.org/</link></item></channel></rss>", "Corley Cloud")
-        with patch("lowmeminfer.web_search.web_search", return_value=output), \
-                patch("lowmeminfer.web_fetch.web_fetch") as fetch:
+        with patch("lowen.web_search.web_search", return_value=output), \
+                patch("lowen.web_fetch.web_fetch") as fetch:
             with self.assertRaisesRegex(ValueError, "exact HTTPS"):
                 self.turn(call("web_search", (("query", "Corley Cloud"),)),
                           call("web_fetch", (("url", "https://example.org/"),)))
@@ -293,11 +355,11 @@ class Standalone(unittest.TestCase):
     def test_native_tool_schemas_on_prompt_and_result(self):
         session = Session([call("web_search", (("query", "test"),)), "answer"], "stop")
         with patch.object(session, "encode", wraps=session.encode) as encode, \
-                patch("lowmeminfer.web_search.web_search", return_value="no results"):
+                patch("lowen.web_search.web_search", return_value="no results"):
             a.turn(session, self.msgs, self.files, SimpleNamespace(level="off"),
                    None, 200, self.approve, self.emit)
         self.assertEqual(encode.call_count, 2)
         for invocation in encode.call_args_list:
             tools = invocation.kwargs["tools"]
             self.assertEqual({tool["function"]["name"]: tuple(tool["function"]["parameters"]["required"])
-                              for tool in tools}, a.SPEC)
+                              for tool in tools}, {k:v for k,v in a.SPEC.items() if k != "run_command"})

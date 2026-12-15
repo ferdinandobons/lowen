@@ -1,5 +1,5 @@
-"""FastNext (lowmeminfer/fast_next.py, the tiered decode engine for Qwen3-Next) vs the reference static forward
-(lowmeminfer/torch_next.py) on the real 80B checkpoint, teacher-forced on a WikiText-2 snippet.
+"""FastNext (lowen/fast_next.py, the tiered decode engine for Qwen3-Next) vs the reference static forward
+(lowen/torch_next.py) on the real 80B checkpoint, teacher-forced on a WikiText-2 snippet.
 
 python tests/test_fast_next_real.py [--tokens 48]
 Configs: small VRAM/RAM tiers so that most experts come from the file, GPU-only and CPU-expert modes.
@@ -15,14 +15,14 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from analysis.miss_policy import expert_W, next_layer_experts  # noqa: E402
 from bench.torch_quality import wikitext_ids  # noqa: E402
-from lowmeminfer.st_reader import SafetensorsReader  # noqa: E402
+from lowen.st_reader import SafetensorsReader  # noqa: E402
 
 MODEL = Path(__file__).resolve().parents[2] / "models" / "Qwen3-Next-80B-A3B-Instruct-4bit"
 
 
 @torch.no_grad()
 def reference(ids):
-    from lowmeminfer.torch_next import Qwen3NextMoE
+    from lowen.torch_next import Qwen3NextMoE
     ref = Qwen3NextMoE(MODEL, device="cuda")
     rd, cur = SafetensorsReader(MODEL), {}
 
@@ -41,7 +41,7 @@ def reference(ids):
 
 @torch.no_grad()
 def engine(ids, **kw):
-    from lowmeminfer.fast_next import FastNext
+    from lowen.fast_next import FastNext
     eng = FastNext(MODEL, max_ctx=256, **kw)
     out = []
     for t in ids:

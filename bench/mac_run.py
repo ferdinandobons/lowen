@@ -1,4 +1,4 @@
-"""Mac (Apple Silicon, MLX) speed and quality runs of lowmeminfer/fast_mlx.py, in the same terms as the PC benches
+"""Mac (Apple Silicon, MLX) speed and quality runs of lowen/fast_mlx.py, in the same terms as the PC benches
 (bench/fast_run.py: median decode tok/s of 3 x N tokens on the same prompts; bench/fast_quality_decode.py: WikiText-2
 decode-mode PPL, chunks of 256 tokens, first half fed exact token by token, second half scored).
 
@@ -38,7 +38,7 @@ PROMPTS = {
 def _commit():
     import subprocess
     r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
-    d = subprocess.run(["git", "status", "--porcelain", "lowmeminfer", "bench"], capture_output=True, text=True,
+    d = subprocess.run(["git", "status", "--porcelain", "lowen", "bench"], capture_output=True, text=True,
                        cwd=Path(__file__).resolve().parents[1])
     return r.stdout.strip() + ("+dirty" if d.stdout.strip() else "")
 
@@ -127,7 +127,7 @@ def main():
     p.add_argument("--partial_guess", action="store_true", help="C6: layer i+1's guess after layer i's resident "
                    "experts (P20 rung c; one more sync per layer)")
     p.add_argument("--threads", type=int, default=4)  # E68
-    p.add_argument("--plane_theta", type=float, help="3-bit reads under this weight (needs python -m lowmeminfer.planes MODEL)")
+    p.add_argument("--plane_theta", type=float, help="3-bit reads under this weight (needs python -m lowen.planes MODEL)")
     p.add_argument("--look", type=int, default=1, help="prefetch guesses for the next LOOK layers")
     p.add_argument("--no_preload", action="store_true")
     p.add_argument("--profile", help="warm start: preload this profile's most used experts; updated at the end")
@@ -165,7 +165,7 @@ def main():
 
     import mlx.core as mx
     import numpy as np
-    from lowmeminfer.fast_mlx import GUESS_W_EDGES, WAIT_EDGES, MacEngine
+    from lowen.fast_mlx import GUESS_W_EDGES, WAIT_EDGES, MacEngine
     t0 = time.time()
     eng = MacEngine(a.model, cache_gb=a.cache_gb, skip_tau=a.skip_tau, sub_ranks=a.sub_ranks, gguf=a.gguf, prefetch_tau=a.prefetch_tau, exact_slots=a.exact_slots, hc_guess=not a.no_hc_guess, dense_gguf=a.dense or None, ngram_gguf=a.ngram_gguf, skeleton=a.skeleton, decay=a.decay,
                     switch_interval=a.switch_interval, guess_log=max(a.guess_log, 2) if a.trace else a.guess_log,  # C3: both depths' candidates
@@ -261,7 +261,7 @@ def main():
             res["matched"] = checkpoints(tids, marks)
             offset = time.time() - time.perf_counter()
             res["marked_interval"] = [offset + marks[0][0], offset + marks[-1][0]]
-        from lowmeminfer import gguf_dense
+        from lowen import gguf_dense
         res["gguf_nocache"] = gguf_dense.NOCACHE  # M-NC; the experts are always read with F_NOCACHE (BlobFile direct)
         if not marks:  # stop_s shorter than one token
             marks.append((time.perf_counter(), eng.file.bytes_read, g["tokens"]))
@@ -440,7 +440,7 @@ def main():
         res["keep_warm_evals"], res["warm_sleep_ms"] = warm_n[0], a.warm_sleep_ms  # 0 evals: the thread died
     eng.close()
     res["wired_gb"] = getattr(eng, "wired_gb", None)  # F1
-    gd = sys.modules.get("lowmeminfer.gguf_dense")
+    gd = sys.modules.get("lowen.gguf_dense")
     res["affine_cache_mb"] = round(gd._AFF["used"] / 2**20, 1) if gd is not None else None  # D1
     line = json.dumps(res)
     print(line)

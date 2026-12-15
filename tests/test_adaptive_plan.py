@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from lowmeminfer import cli, generate as g
+from lowen import cli, generate as g
 
 
 MODEL = dict(cfg=dict(model_type="qwen4_moe", num_hidden_layers=40, full_attention_interval=4,
@@ -47,6 +47,24 @@ class AdaptivePlanTests(unittest.TestCase):
         self.assertIsNone(self.plan(8.59, 2.6)[0])
         self.assertIsNone(self.plan(8.59, 2.3)[0])
         self.assertIsNone(self.plan(8.59, 2.6, budget_gb=2.6)[0])
+
+    def test_manual_cache_never_silently_increases(self):
+        parser = cli.build_parser()
+        hw = dict(ram=dict(total_gb=8.59, avail_gb=4))
+        for command in ([], ["doctor"], ["run"], ["serve"]):
+            for value in ("0.25", "0.499", "0.5", "0.51"):
+                with self.subTest(command=command, value=value):
+                    options = cli.options(parser.parse_args(command + ["--ram-gb", value]))
+                    if float(value) < g.ac.MIN_RAM_TIER_GB:
+                        with self.assertRaisesRegex(g.UserError, "--ram-gb must be at least 0.5 GB"):
+                            g.configure(hw, MODEL, "mlx", options)
+                    else:
+                        plan = g.configure(hw, MODEL, "mlx", options)[0]
+                        self.assertEqual(plan["cache_gb"], float(value))
+                        self.assertNotIn("live_gb", plan)
+        for value in (float("nan"), float("inf")):
+            with self.assertRaises(g.UserError):
+                self.plan(8.59, 4, ram_gb=value)
 
     def test_manual_limits(self):
         self.assertEqual(self.plan(32, 4, ram_gb=2.5)[0]["cache_gb"], 2.5)

@@ -2,10 +2,11 @@
 
     python -m unittest tests.test_tokenizer_light
 """
+import os
 import unittest
 from pathlib import Path
 
-MODELS = Path(__file__).resolve().parents[2] / "models"
+MODELS = Path.home() / "models"
 TEXTS = ["Hello, world!", "  leading spaces\tand\ttabs\n\nnew lines", "Ciao, perché è già così? Ünïcödé — “quotes” …",
          "中文测试，日本語のテキスト、한국어", "emoji 🙂🚀 and math ∑ x² ≤ ∞", "def f(x):\n    return x ** 2  # code",
          "<|im_start|>user\nspecial tokens typed by hand<|im_end|>", "<think>\nreasoning\n</think>\n\nanswer", "", " ", "a" * 3000]
@@ -21,14 +22,17 @@ TOOLS = [dict(type="function", function=dict(name="get_weather", description="We
 
 
 def models():
-    return [p for p in sorted(MODELS.glob("*")) if (p / "tokenizer.json").exists() and (p / "config.json").exists()]
+    candidates = set(MODELS.glob("*"))
+    if custom := os.environ.get("LOWEN_MODEL"):
+        candidates.add(Path(custom).expanduser())
+    return [p for p in sorted(candidates) if (p / "tokenizer.json").exists() and (p / "config.json").exists()]
 
 
 @unittest.skipUnless(models(), "no local models")
 class SameAsTransformers(unittest.TestCase):
     def test_all_models(self):
         from transformers import AutoTokenizer
-        from lowmeminfer.tokenizer import LightTokenizer
+        from lowen.tokenizer import LightTokenizer
         for m in models():
             with self.subTest(model=m.name):
                 ref, light = AutoTokenizer.from_pretrained(str(m)), LightTokenizer(m)

@@ -1,5 +1,5 @@
 """Build a tiny random Qwen3-MoE, quantize it like mlx-community does, pack it and check that
-lowmeminfer produces the same logits as mlx-lm (prefill and token-by-token decode).
+lowen produces the same logits as mlx-lm (prefill and token-by-token decode).
 
 Run: python tests/test_equivalence.py
 """
@@ -18,8 +18,8 @@ from mlx_lm.models.cache import make_prompt_cache
 from mlx_lm.models.qwen3_moe import Model, ModelArgs
 from mlx_lm.utils import load_model
 
-from lowmeminfer import pack
-from lowmeminfer.engine import Engine
+from lowen import pack
+from lowen.engine import Engine
 
 cfg = dict(model_type="qwen3_moe", hidden_size=256, num_hidden_layers=4, intermediate_size=512,
            num_attention_heads=4, num_experts=16, num_experts_per_tok=4, decoder_sparse_step=1,
@@ -75,11 +75,11 @@ for t in [3, 17, 250, 8, 99]:
 print("greedy tokens identical:", same, "| hits", eng.stats.hits, "misses", eng.stats.misses,
       "prefetch hits", eng.stats.prefetch_hits)
 assert same, "MISMATCH"
-print("OK: lowmeminfer matches mlx-lm")
+print("OK: lowen matches mlx-lm")
 
 # 3) approximate tiers run and degrade gracefully (static = rule applied to every expert)
 import subprocess
-subprocess.run([sys.executable, "-m", "lowmeminfer.pack_lowbit", str(dst), "--bits", "3"], check=True,
+subprocess.run([sys.executable, "-m", "lowen.pack_lowbit", str(dst), "--bits", "3"], check=True,
                cwd=Path(__file__).resolve().parents[1])
 a = ref(ids)
 for kw in [dict(low_bits=3, low_tau=1.1), dict(skip_tau=0.1), dict(low_bits=3, low_tau=0.3, skip_tau=0.1)]:
@@ -93,7 +93,7 @@ for kw in [dict(low_bits=3, low_tau=1.1), dict(skip_tau=0.1), dict(low_bits=3, l
 
 # 4) three-plane format: in-place conversion keeps the 4-bit model exact; level 1 / 2 equal the
 #    static "top 2 bits" / "top 3 bits" views computed from the 4-bit file
-from lowmeminfer import bitplane
+from lowen import bitplane
 bp = tmp / "planes"
 shutil.copytree(dst, bp)
 bitplane.main(bp)

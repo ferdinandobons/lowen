@@ -4,7 +4,7 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from lowmeminfer import gguf_experts
+from lowen import gguf_experts
 
 
 class CountedPart(Future):

@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from lowmeminfer import generate as g, long_prompt as lp
+from lowen import generate as g, long_prompt as lp
 from tests.test_prefix_checkpoint import State, Tokens, run
 
 
@@ -83,7 +83,7 @@ class LongPromptTests(unittest.TestCase):
                     self.assertFalse(lp.eligible(eng, gsq))
                 with patch.dict(os.environ, {"PT_PACKED_PREFILL": "0"}):
                     self.assertFalse(lp.eligible(eng, gsq))
-                for key in ("MLX_METAL_FAST_SYNCH", "MLX_MAX_OPS_PER_BUFFER", "MOE_IO_SCHED", "LOWMEMINFER_MLX_BATCH"):
+                for key in ("MLX_METAL_FAST_SYNCH", "MLX_MAX_OPS_PER_BUFFER", "MOE_IO_SCHED", "LOWEN_MLX_BATCH"):
                     with patch.dict(os.environ, {key: "1"}):
                         self.assertFalse(lp.eligible(eng, gsq))
                 with patch.dict(src.layers[-1]["down"], {"out": 512}):

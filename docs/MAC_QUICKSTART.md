@@ -1,18 +1,20 @@
 # Mac quick start: Qwen4-35B on an 8 GB Mac
 
-Use an Apple Silicon Mac (M1 or newer) with Git and [Python 3.12 or newer](https://www.python.org/downloads/). These steps use the published ISTA-DASLab Qwen4-35B-A3B GSQ-RCO IQ3_XXS weights and Q8_0 n-gram table. LowMemInfer streams experts from the SSD and runs every selected expert in exact mode.
+Use an Apple Silicon Mac (M1 or newer) with Git and [Python 3.12 or newer](https://www.python.org/downloads/). These steps use the published ISTA-DASLab Qwen4-35B-A3B GSQ-RCO IQ3_XXS weights and Q8_0 n-gram table. Lowen streams experts from the SSD and runs every selected expert in exact mode.
 
-Already installed LowMemInfer? Run `cd ~/LowMemInfer` in Terminal and continue with [the model download](#2-download-the-model-files-about-37-gb-on-disk) or [start a chat](#3-use-it) if the model is ready.
+This guide uses Terminal. For an agent, follow the installation and model setup below, then [start the local server](../README.md#use-it-from-apps) instead of opening a chat. [Download the Mac app](https://github.com/ferdinandobons/lowen/releases/latest/download/Lowen.dmg) to skip the source installation.
+
+Already installed Lowen? Run `cd ~/Lowen` in Terminal and continue with [the model download](#2-download-the-model-files-about-37-gb-on-disk) or [start a chat](#3-use-it) if the model is ready.
 
 ## 1. Install
 
-Use the [copyable AI prompt](../README.md#1-install-lowmeminfer) or run the commands below. The installer adds a user-only shortcut to the project’s private Python environment. It updates `~/.zshrc` for zsh or your Bash login profile. Keep the project folder in place.
+Use the [copyable AI prompt](../README.md#1-install-lowen) or run the commands below. The installer adds a user-only shortcut to the project’s private Python environment. It updates `~/.zshrc` for zsh or your Bash login profile. Keep the project folder in place.
 
 ```bash
-git clone https://github.com/ferdinandobons/lowmeminfer.git ~/LowMemInfer &&
-cd ~/LowMemInfer &&
+git clone https://github.com/ferdinandobons/lowen.git ~/Lowen &&
+cd ~/Lowen &&
 sh scripts/install.sh &&
-export PATH="$HOME/.local/share/lowmeminfer/bin:$PATH"
+export PATH="$HOME/.local/share/lowen/bin:$PATH"
 ```
 
 After the platform check, the installer offers to download the model if needed. Type **y** to accept or press Enter to skip. If the final result is `ready`, [start a chat](#3-use-it). If you already have the model elsewhere, [set the model path](../README.md#2-check-whether-the-model-is-ready). For `NOT ready`, [check the error](#troubleshooting) before proceeding.
@@ -84,7 +86,7 @@ Paths in `gsq.json` can be absolute or relative to the model folder. The configu
 Verify the local files and check disk speed before starting.
 
 ```bash
-.venv/bin/lowmeminfer doctor --model ~/models/Qwen4-35B-A3B-GSQ --disk-test
+.venv/bin/lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ --disk-test
 ```
 
 </details>
@@ -94,10 +96,10 @@ Verify the local files and check disk speed before starting.
 Once the check says `ready`, type this in any new Terminal window.
 
 ```sh
-lowmeminfer
+lowen
 ```
 
-Standard chat can search Bing and open public HTTPS pages automatically. Local file actions require approval. Use `lowmeminfer --offline` to disable web and file tools.
+Standard chat can search Parallel and open public HTTPS pages automatically. Queries and page requests leave your Mac. Light use requires no API key. [Change the search service](USAGE.md#web-search) or use `lowen --offline` to disable all tools. Local file actions require approval.
 
 At `[You]`, ask a short question. Use `/stats` for speed, memory and time to first token, `/new` to clear the conversation and `/exit` to quit. The model loads once per session. Reading your first prompt takes additional time.
 
@@ -107,30 +109,30 @@ To connect an app or coding agent, exit chat first and follow [the local server 
 
 ### Can I use a 16 GB Apple Silicon Mac?
 
-Yes. Start with `lowmeminfer`. The automatic GSQ plan uses both installed and currently available memory to size the expert cache and context at startup.
+Yes. Start with `lowen`. The automatic GSQ plan uses both installed and currently available memory to size the expert cache and context at startup.
 More space can reduce SSD reads. We have measured speed only on the 8 GB M2 Air.
 
 If other apps need memory, preview a smaller plan without loading the model:
 
 ```sh
-lowmeminfer doctor --model ~/models/Qwen4-35B-A3B-GSQ --ram-budget-gb 8
-lowmeminfer --ram-budget-gb 8
+lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ --ram-budget-gb 8
+lowen --ram-budget-gb 8
 ```
 
 The first command checks the plan. The second starts chat. The budget covers estimated model memory,
 including the context and expert cache. Actual memory can vary. To set only the expert cache, use
-`lowmeminfer --ram-gb 4` instead. An available-memory warning reflects conditions at startup.
+`lowen --ram-gb 4` instead. An available-memory warning reflects conditions at startup.
 
 ## 4. Measure the speed yourself (optional)
 
-For a quick offline check, run `lowmeminfer benchmark`. See [how to read your report](BENCHMARK.md). No upload is required.
+For a quick offline check, run `lowen benchmark`. See [how to read your report](BENCHMARK.md). No upload is required.
 
 Exit any running chat with `/exit` first. Run one test at a time from the project folder.
 
 For free generation, this is the exact request used in the short December 12 check. The 256-token cap can interrupt the examples. The CLI reports time to first token after model loading, separately from decode speed.
 
 ```bash
-lowmeminfer run --model ~/models/Qwen4-35B-A3B-GSQ --thinking off --temperature 0 --max-tokens 256 'Write a Python function that merges a list of overlapping integer intervals. Include a short docstring, handle empty input, and give three example calls. Return just the Python code.'
+lowen run --model ~/models/Qwen4-35B-A3B-GSQ --thinking off --temperature 0 --max-tokens 256 'Write a Python function that merges a list of overlapping integer intervals. Include a short docstring, handle empty input, and give three example calls. Return just the Python code.'
 ```
 
 For repeatable sustained measurements, the next command uses teacher forcing. It feeds a fixed code sequence one token at a time for ten minutes and reports the median of one-minute decode windows. It writes one line of results to `results/mac_runs.jsonl`.
@@ -148,11 +150,11 @@ Keep at least 3 GB free on the SSD. Close other heavy apps for more consistent r
 
 | What you see | What to do |
 |---|---|
-| The wrong version starts | Run `type -a lowmeminfer`. An existing shell alias or function can override the shortcut. Use `~/LowMemInfer/.venv/bin/lowmeminfer` directly or update the conflicting alias. |
-| `command not found: lowmeminfer` | Open a new Terminal window or run `export PATH="$HOME/.local/share/lowmeminfer/bin:$PATH"`. Check that the project folder has not moved. |
-| `No model found` | Finish step 2 or specify an existing folder with `lowmeminfer --model /path/to/model-folder`. |
+| The wrong version starts | Run `type -a lowen`. An existing shell alias or function can override the shortcut. Use `~/Lowen/.venv/bin/lowen` directly or update the conflicting alias. |
+| `command not found: lowen` | Open a new Terminal window or run `export PATH="$HOME/.local/share/lowen/bin:$PATH"`. Check that the project folder has not moved. |
+| `No model found` | Finish step 2 or specify an existing folder with `lowen --model /path/to/model-folder`. |
 | Missing GGUF data | Check both paths in `gsq.json`. Resume the corresponding download in step 2, then repeat the model check. |
 | `no configuration fits` | Close memory-heavy apps and try again. |
-| Another chat is active | Press Enter to cancel. Use `close PID` only if you can discard that conversation. Running both chats with `keep` uses extra RAM. |
+| Another session is active | Press Enter to cancel. Use `close PID` only if you can interrupt the other session and discard its unsaved chat. Running both with `keep` uses extra RAM. |
 
-For a diagnostic report, run `.venv/bin/lowmeminfer doctor --model ~/models/Qwen4-35B-A3B-GSQ --json` from the project folder. Review local paths before sharing it.
+For a diagnostic report, run `.venv/bin/lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ --json` from the project folder. Review local paths before sharing it.

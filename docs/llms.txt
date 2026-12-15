@@ -1,14 +1,19 @@
-# LowMemInfer
+# Lowen
 
 > Run large language models on Macs with limited RAM. Open-source local inference on Apple Silicon with SSD expert streaming.
 > Qwen4-35B (ISTA-DASLab GSQ IQ3_XXS with Q8_0 n-gram table, about 37 GB on disk) on a MacBook Air M2 8 GB: about 4 GB of memory while writing, 5.3 tokens/s with a fixed code sequence and other apps closed,
-> exact output (no skipped experts, no extra quantization). Offline inference, MIT license. Interactive lowmeminfer uses --folder FOLDER for confirmed local file reads and creation, automatic web search and public HTTPS page reads. Use --offline to disable tools. OpenAI (chat, Responses) and Anthropic APIs.
+> exact output (no skipped experts, no extra quantization). Offline inference, MIT license. Interactive lowen uses --folder FOLDER for confirmed local file reads and creation, automatic web search and public HTTPS page reads. Use --offline to disable tools. OpenAI (chat, Responses) and Anthropic APIs.
+
+## Ways to use the engine
+- Terminal chat via `lowen` after installation.
+- Agents and apps via `lowen serve --model ~/models/Qwen4-35B-A3B-GSQ` for the standard model folder.
+- [Download Lowen for Mac](https://github.com/ferdinandobons/lowen/releases/latest/download/Lowen.dmg) for Apple Silicon and macOS 14 or later. The model is a separate download.
 
 ## Docs
-- [Optional local benchmark](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/BENCHMARK.md)
-- [Who it’s for](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/POSITIONING.md)
-- [README](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/README.md): what it is, results, trade-offs, quick start
-- [AGENTS.md](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/AGENTS.md): step-by-step install instructions for AI assistants
-- [Mac quick start](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/MAC_QUICKSTART.md): download and run Qwen4-35B
-- [Usage](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/USAGE.md): every setting, server and coding-agent setups
-- [Engineering](https://raw.githubusercontent.com/ferdinandobons/lowmeminfer/main/docs/ENGINEERING.md): how it is built and measured
+- [Optional local benchmark](https://raw.githubusercontent.com/ferdinandobons/lowen/main/docs/BENCHMARK.md)
+- [Who it’s for](https://raw.githubusercontent.com/ferdinandobons/lowen/main/docs/POSITIONING.md)
+- [README](https://raw.githubusercontent.com/ferdinandobons/lowen/main/README.md): what it is, results, trade-offs, quick start
+- [AGENTS.md](https://raw.githubusercontent.com/ferdinandobons/lowen/main/AGENTS.md): step-by-step install instructions for AI assistants
+- [Mac quick start](https://raw.githubusercontent.com/ferdinandobons/lowen/main/docs/MAC_QUICKSTART.md): download and run Qwen4-35B
+- [Usage](https://raw.githubusercontent.com/ferdinandobons/lowen/main/docs/USAGE.md): every setting, server and coding-agent setups
+- [Engineering](https://raw.githubusercontent.com/ferdinandobons/lowen/main/docs/ENGINEERING.md): how it is built and measured

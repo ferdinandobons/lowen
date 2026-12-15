@@ -7,7 +7,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
-from lowmeminfer import benchmark, cli
+from lowen import benchmark, cli
 from tests.test_community import REPORT, aggregate
 
 
@@ -22,7 +22,7 @@ class SharingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.issue_url(REPORT | {"path": "/Users/me/private"})
 
-    @patch("lowmeminfer.benchmark.webbrowser.open")
+    @patch("lowen.benchmark.webbrowser.open")
     @patch("sys.stdout", new_callable=io.StringIO)
     def test_default_and_exclusive_save(self, output, browser):
         with tempfile.TemporaryDirectory() as tmp:
@@ -34,7 +34,7 @@ class SharingTests(unittest.TestCase):
                 benchmark.present(REPORT, args)
         browser.assert_not_called()
 
-    @patch("lowmeminfer.benchmark.webbrowser.open")
+    @patch("lowen.benchmark.webbrowser.open")
     @patch("sys.stdout")
     @patch("sys.stdin.isatty", return_value=True)
     def test_interactive_confirmation(self, tty, output, browser):

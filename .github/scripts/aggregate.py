@@ -8,7 +8,7 @@ from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from lowmeminfer.community import validate
+from lowen.community import validate
 
 GROUP = ("engine", "model", "chip", "ram_gib", "cache_gb", "context", "tokens")
 METRICS = ("available_gb", "decode_tps", "ttft_s", "peak_mlx_gb", "swapout_mb")

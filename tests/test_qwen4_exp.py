@@ -1,11 +1,11 @@
-"""Qwen3.8-Flash-Next path (model_type qwen4_exp): lowmeminfer/convert_qwen4_exp.py + the Qwen4 engines on a tiny model.
+"""Qwen3.8-Flash-Next path (model_type qwen4_exp): lowen/convert_qwen4_exp.py + the Qwen4 engines on a tiny model.
 
 A tiny random Qwen4-Exp (the Qwen4 test's shapes) is written in the layout of mlx-community/Qwen3.8-Flash-Next-4bit:
 `language_model.` prefix, 4-bit group 32, an 8-bit group-64 router, block_inject_weight apart from
 input_mix_weight_down, the n-gram table as `split_ngram_parts` equal row shards of one padded table (plus HF's
 offset / size buffers). It is converted, then:
 1. the converted checkpoint passes torch_qwen4.check_checkpoint;
-2. the reference lowmeminfer/torch_qwen4.py equals HF transformers' Qwen4ExpForCausalLM (fp32, rel < 1e-4, same top-1);
+2. the reference lowen/torch_qwen4.py equals HF transformers' Qwen4ExpForCausalLM (fp32, rel < 1e-4, same top-1);
 3. negative controls: a wrong expert group size, a router read as unquantized-like (bits 4), shards in the wrong
    order, block_inject rows dropped: each must be detected;
 4. --gpu: packed experts (group 32, 3,072,000-byte-like blobs) on the fast engine (Triton kernels, CUDA graphs) with
@@ -30,9 +30,9 @@ from safetensors.torch import save_file  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import lowmeminfer.torch_next as tn  # noqa: E402
-import lowmeminfer.torch_qwen4 as tq  # noqa: E402
-from lowmeminfer import convert_qwen4_exp, pack_qwen4  # noqa: E402
+import lowen.torch_next as tn  # noqa: E402
+import lowen.torch_qwen4 as tq  # noqa: E402
+from lowen import convert_qwen4_exp, pack_qwen4  # noqa: E402
 import test_qwen4_equivalence as te  # noqa: E402
 
 TOL, G4, PARTS = 1e-4, 32, 4
@@ -218,7 +218,7 @@ def main():
 
 
 def gpu_checks(d, ids):
-    from lowmeminfer import fast_qwen4
+    from lowen import fast_qwen4
     pack_qwen4.main(d)
     lay = json.load(open(d / "experts_pc.json"))
     print(f"packed: blob {lay['blob_bytes']} B, group {lay.get('group_size', 64)}")

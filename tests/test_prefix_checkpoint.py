@@ -1,7 +1,7 @@
 """A5 session tests. No model or MLX needed. State includes the actual sequence of prefill lengths."""
 import unittest
 
-from lowmeminfer import generate as g
+from lowen import generate as g
 
 
 class Tokens:

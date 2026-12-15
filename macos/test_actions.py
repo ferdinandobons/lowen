@@ -1,44 +1,43 @@
-"""Test launcher routing with harmless stubs. No Terminal, model or network required."""
-import os
+"""Exercise the native launcher protocol without loading a model."""
+import json
 from pathlib import Path
-import shutil
-import subprocess
-import tempfile
+import sys
 import unittest
+from unittest.mock import patch
 
-HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lowen import desktop_tools as tools
 
 
 class LauncherTest(unittest.TestCase):
-    def test_action_arguments(self):
-        with tempfile.TemporaryDirectory(prefix="LowMemInfer Test ") as tmp:
-            folder = Path(tmp)
-            engine = folder / "engine"
-            commands = engine / ".venv/bin"
-            commands.mkdir(parents=True)
-            for name in ("python", "lowmeminfer"):
-                stub = commands / name
-                stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-                stub.chmod(0o755)
-            model = str(folder / "a path; $HOME")
-            common = ["--model", model]
-            cases = {
-                "Setup": ["-IB", str(engine / "scripts/setup_model.py")],
-                "Check": ["doctor", *common],
-                "Chat": common,
-                "Offline": [*common, "--offline"],
-                "Serve": ["serve", *common, "--host", "127.0.0.1"],
-                "Benchmark": ["benchmark", *common],
-                "Share": ["benchmark", *common, "--share"],
-            }
-            for action, expected in cases.items():
-                with self.subTest(action=action):
-                    command = folder / (action + ".command")
-                    shutil.copyfile(HERE / "action.sh", command)
-                    result = subprocess.run(["/bin/sh", str(command)], capture_output=True,
-                                            env=dict(os.environ, HOME=tmp, LOWMEMINFER_MODEL=model),
-                                            text=True, check=True)
-                    self.assertEqual(result.stdout.splitlines(), expected)
+    def test_check(self):
+        report = dict(platform=dict(problems=[]), machine="arm64", hardware=dict(chip="M2"),
+                      hw=dict(ram=dict(avail_gb=3.54)), ok=True, model=dict(problems=[]),
+                      settings=dict(cache_gb=0.5, max_ctx=4096), disk=dict(gbps=1.3))
+        events = []
+        def check(args):
+            self.assertTrue(args.json)
+            self.assertTrue(args.disk_test)
+            self.assertEqual(args.model, "/a folder/$HOME")
+            print(json.dumps(report))
+            return 0
+        with patch.object(tools.cli, "cmd_doctor", check):
+            tools.run("disk", "/a folder/$HOME", lambda *event: events.append(event))
+        self.assertEqual(events[0][0], "check")
+        for value in ("Ready", "3.54 GB", "0.50 GB", "4,096", "1.30 GB/s"):
+            self.assertIn(value, events[0][1])
+        report.update(ok=False, reason="Free memory first.")
+        self.assertIn("Free memory first.", tools.check(report))
+
+    def test_server(self):
+        with patch.object(tools.cli, "cmd_serve") as serve:
+            tools.run("serve", "/local", lambda *_: None)
+            args = serve.call_args.args[0]
+            self.assertEqual((args.host, args.port, args.model), ("127.0.0.1", 8000, "/local"))
+
+    def test_unknown_action(self):
+        with self.assertRaises(ValueError):
+            tools.run("share", None, None)
 
 
 if __name__ == "__main__":

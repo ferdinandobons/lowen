@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 try:
-    from lowmeminfer.fast_mlx import MacEngine
+    from lowen.fast_mlx import MacEngine
 except ImportError:
     MacEngine = None
 

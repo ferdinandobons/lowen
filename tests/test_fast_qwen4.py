@@ -1,4 +1,4 @@
-"""FastQwen4 (lowmeminfer/fast_qwen4.py, the tiered decode engine) vs the reference lowmeminfer/torch_qwen4.py.
+"""FastQwen4 (lowen/fast_qwen4.py, the tiered decode engine) vs the reference lowen/torch_qwen4.py.
 
 python tests/test_fast_qwen4.py                    CPU: the engine's own code on a tiny model, with the GPU-only parts
                                                    (Triton kernels, CUDA graphs, pinned memory) replaced by CPU
@@ -34,9 +34,9 @@ import torch  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lowmeminfer import cpu_ext, fast, fast_next, fast_qwen4, fused, pack_qwen4, planes  # noqa: E402
-from lowmeminfer import torch_next as tn, torch_qwen4 as tq  # noqa: E402
-from lowmeminfer.torch_model import dequant  # noqa: E402
+from lowen import cpu_ext, fast, fast_next, fast_qwen4, fused, pack_qwen4, planes  # noqa: E402
+from lowen import torch_next as tn, torch_qwen4 as tq  # noqa: E402
+from lowen.torch_model import dequant  # noqa: E402
 
 ON_CPU = not (a.gpu or a.real)
 assert not (ON_CPU and torch.cuda.is_available())
@@ -466,7 +466,7 @@ def reference(path, ids, start, qsa=False):
     """Reference run as a batch: row 0 is right, the others are broken on purpose: 1 = no PLE, 2 = wrong hash seed
     (qsa: 1 = QSA off). Returns the NLL per token [B, T - 1] and the logits after ids[start:] (qsa: rows 0 and 1)."""
     from analysis.miss_policy import expert_W, next_layer_experts
-    from lowmeminfer.st_reader import SafetensorsReader
+    from lowen.st_reader import SafetensorsReader
     m = tq.Qwen4MoE(path, device="cuda")
     rd, cur, B, T = SafetensorsReader(path), {}, 2 if qsa else 3, len(ids)
     ple, mask = m.ple, m.qsa_mask

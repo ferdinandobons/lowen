@@ -1,6 +1,6 @@
-# How LowMemInfer is built
+# How Lowen is built
 
-LowMemInfer is not a general engine with a small-memory mode. It is built around one machine, an 8 GB Apple Silicon
+Lowen is not a general engine with a small-memory mode. It is built around one machine, an 8 GB Apple Silicon
 Mac, and one model, Qwen4-35B. Every part was measured on that Mac first, then designed to fit what the hardware can do.
 
 ## Long-document tests
@@ -51,7 +51,7 @@ Across eight two-turn sessions (two series in opposite order, four runs per conf
 - The cache starts filled, spread evenly over the model, so the first answer does not start cold.
 
 **Reading early**
-- While the model computes one step, LowMemInfer predicts what the next step will need and starts reading it.
+- While the model computes one step, Lowen predicts what the next step will need and starts reading it.
 - The prediction uses the model's own internal mixing for the next step, not a rough guess. This cut the data read per
   token from 372 MB to 301 MB in our tests, before the other improvements.
 
@@ -124,7 +124,7 @@ below come from our tests on its MLX 4-bit version):
 
 The CLI loads the existing inference session once. Interactive Qwen4 GSQ uses a compact tool instruction with a 120-token shared prefix at low reasoning effort. It loads no separate classifier. Use `--offline` to omit the tools. Tool data is capped at 768 tokens per result. Automatic page access is limited to URLs supplied by the user or recorded from structured search results. The client checks the DNS answers on every hop and connects directly to a checked address with TLS hostname verification. Approving a local read blocks network tools until a new chat.
 
-The design draws on [DwarfStar's in-process agent](https://github.com/antirez/ds4#native-coding-agent), [Colibri's API and tool support](https://github.com/JustVugg/colibri/blob/main/docs/api.md#tool-calling-support) and [Strata's agent permissions](https://github.com/Niko1221/Strata/blob/main/docs/SAFETY.md). LowMemInfer keeps terminal execution separate from HTTP tool-call parsing. The local path requires complete native tool delimiters, a normal stop and per-operation approval for local files. The service returns calls to external clients for them to execute.
+The design draws on [DwarfStar's in-process agent](https://github.com/antirez/ds4#native-coding-agent), [Colibri's API and tool support](https://github.com/JustVugg/colibri/blob/main/docs/api.md#tool-calling-support) and [Strata's agent permissions](https://github.com/Niko1221/Strata/blob/main/docs/SAFETY.md). Lowen keeps terminal execution separate from HTTP tool-call parsing. The local path requires complete native tool delimiters, a normal stop and per-operation approval for local files. The service returns calls to external clients for them to execute.
 
 ## Language coverage
 

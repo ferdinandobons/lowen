@@ -1,4 +1,4 @@
-"""Equivalence of lowmeminfer/torch_qwen4.py (Qwen4-MoE) with the Hugging Face transformers reference, on CPU.
+"""Equivalence of lowen/torch_qwen4.py (Qwen4-MoE) with the Hugging Face transformers reference, on CPU.
 
 A tiny random Qwen4-MoE (5 layers: 3 linear, 2 full attention; 4 hyper-connection streams; PLE before layer 2;
 8 experts top-2) is converted to the MLX 4-bit layout (the transforms of mlx-lm's qwen4_exp/checkpoint.py) and HF
@@ -29,8 +29,8 @@ from safetensors.torch import save_file  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import lowmeminfer.torch_next as tn  # noqa: E402
-import lowmeminfer.torch_qwen4 as tq  # noqa: E402
+import lowen.torch_next as tn  # noqa: E402
+import lowen.torch_qwen4 as tq  # noqa: E402
 from test_torch_equivalence import GS, quantize  # noqa: E402
 
 TOL = 1e-4

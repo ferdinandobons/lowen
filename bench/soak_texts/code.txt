@@ -1,4 +1,4 @@
-"""Apple Silicon backend (MLX, unified memory) on the shared engine core (pockettitan/core).
+"""Apple Silicon backend (MLX, unified memory) on the shared engine core (lowen/core).
 
 Shared with the PC engine: the expert file and its layout (experts_pc.bin, pc-blob-v1), the reader (core/blobio.py,
 F_NOCACHE on macOS), the cache policy (core/lfu.py: LFU with decay, as fast.py update_cache), the approximate routing
@@ -9,9 +9,9 @@ Specific to this backend: the model's non-expert part runs in mlx-lm, the expert
 Per MoE layer: route on the GPU, one sync to read the top-k on the host, skip/substitute, start the missing reads,
 compute the resident experts asynchronously while the reads finish (mx.async_eval), then the rest. The k experts of a
 layer are computed together: gate+up stacked on the output axis, down stacked on the input axis, so one quantized
-matmul each returns the weighted sum (POCKETTITAN_MLX_BATCH=0: one expert at a time, for comparison).
+matmul each returns the weighted sum (LOWEN_MLX_BATCH=0: one expert at a time, for comparison).
 
-    from pockettitan.fast_mlx import MacEngine
+    from lowen.fast_mlx import MacEngine
     eng = MacEngine("models/Qwen3-30B-A3B-Instruct-2507-4bit", cache_gb=1.5, skip_tau=0.07, sub_ranks=32)
     print(eng.generate("Hello", 64)["text"])
 """
@@ -25,12 +25,12 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 
-from pockettitan.core import policy
-from pockettitan.core.blobio import BlobFile, read_expert
-from pockettitan.core.lfu import LfuScores
+from lowen.core import policy
+from lowen.core.blobio import BlobFile, read_expert
+from lowen.core.lfu import LfuScores
 
 # M2 8 GB, 30B, 3 x 128 tokens: per-expert loop 2.47 tok/s (2.44-2.48) vs concatenated batch 2.32 (2.12-2.43)
-BATCH = os.environ.get("POCKETTITAN_MLX_BATCH", "0") == "1"
+BATCH = os.environ.get("LOWEN_MLX_BATCH", "0") == "1"
 
 
 class ZSlot:
@@ -115,12 +115,12 @@ class MacEngine:
                  threads=4, decay=0.95, plane_theta=None, look=1, preload=True, log=print, profile=None, gguf=None, prefetch_tau=None, exact_slots=False, hc_guess=True, dense_gguf=None, dense_check=False,
                  switch_interval=None, guess_log=0, prefetch_classes=False, probation=False):  # E68: 4 beat 8/16/32 on the M2 (the SSD saturates at queue depth 2)
         from mlx_lm.utils import load_model
-        from pockettitan.tokenizer import load_tokenizer
+        from lowen.tokenizer import load_tokenizer
         self.path = Path(path)
         t0 = time.time()
-        self.src = None  # gguf: routed experts from a GGUF file's raw blocks (pockettitan/gguf_experts.py)
+        self.src = None  # gguf: routed experts from a GGUF file's raw blocks (lowen/gguf_experts.py)
         if gguf:
-            from pockettitan.gguf_experts import GGUFExperts
+            from lowen.gguf_experts import GGUFExperts
             c = json.load(open(self.path / "config.json"))
             self.src = GGUFExperts(gguf, (c.get("text_config") or c)["num_hidden_layers"])
             self.lay = self.src.lay()
@@ -129,12 +129,12 @@ class MacEngine:
         self.planes = None
         if self.src is not None:
             pass
-        elif self.lay.get("format") == "pc-blob-v2":  # bit planes (pockettitan/planes.py), as on the PC
-            from pockettitan.planes import Planes
+        elif self.lay.get("format") == "pc-blob-v2":  # bit planes (lowen/planes.py), as on the PC
+            from lowen.planes import Planes
             self.planes = Planes(self.lay)
         elif self.lay.get("format") != "pc-blob-v1":
-            raise RuntimeError(f"experts_pc.bin is in state {self.lay.get('format')!r}: finish with python -m pockettitan.planes")
-        assert plane_theta is None or self.planes, "plane_theta needs a pc-blob-v2 file: python -m pockettitan.planes <model>"
+            raise RuntimeError(f"experts_pc.bin is in state {self.lay.get('format')!r}: finish with python -m lowen.planes")
+        assert plane_theta is None or self.planes, "plane_theta needs a pc-blob-v2 file: python -m lowen.planes <model>"
         # point 7: guesses in classes (sure / weak) on one priority queue: demand reads, then sure guesses, then weak
         # ones (read only when nothing better waits; cancelled once their layer has routed). Needs depth 2.
         self.classes = bool(prefetch_classes and prefetch)
@@ -149,12 +149,12 @@ class MacEngine:
         self.model_type = json.load(open(self.path / "config.json")).get("model_type")
         self.dense_report = None
         if dense_gguf and self.model_type != "qwen4_moe":
-            raise ValueError("dense_gguf: only for qwen4_moe (pockettitan/gguf_dense.py)")
-        if self.model_type == "qwen4_moe":  # not in mlx-lm 0.32: PocketTitan's port (n-gram rows read from disk)
-            from pockettitan import mlx_qwen4
+            raise ValueError("dense_gguf: only for qwen4_moe (lowen/gguf_dense.py)")
+        if self.model_type == "qwen4_moe":  # not in mlx-lm 0.32: Lowen's port (n-gram rows read from disk)
+            from lowen import mlx_qwen4
             self.model, self.config = mlx_qwen4.load(self.path)
-            if dense_gguf:  # C1: every non-expert tensor from the GGUF too (pockettitan/gguf_dense.py)
-                from pockettitan.gguf_dense import load_dense
+            if dense_gguf:  # C1: every non-expert tensor from the GGUF too (lowen/gguf_dense.py)
+                from lowen.gguf_dense import load_dense
                 self.dense_report = load_dense(self.model, gguf if dense_gguf is True else dense_gguf,
                                                check=dense_check, log=log)
         else:
@@ -202,20 +202,20 @@ class MacEngine:
         self.file = BlobFile(self.src.path if self.src else self.path / "experts_pc.bin", direct=True, threads=threads,
                              sched=threads if self.classes else None)
         self.free_bufs = []
-        from pockettitan.core import warmstart
-        self.profile = profile  # per-user warm start file (pockettitan/core/warmstart.py), None = off
+        from lowen.core import warmstart
+        self.profile = profile  # per-user warm start file (lowen/core/warmstart.py), None = off
         self.warm = warmstart.load(profile, self.L, self.E) if profile else None
         if profile:
             log(f"profile: {profile} ({len(self.warm or {})} experts used before; preloaded first)" if self.warm
                 else f"profile: none yet, will be saved to {profile}")
-        self.zc = os.environ.get("POCKETTITAN_MLX_ZEROCOPY", "1") != "0" and zero_copy_works()
+        self.zc = os.environ.get("LOWEN_MLX_ZEROCOPY", "1") != "0" and zero_copy_works()
         self.decoding, self.phase, self.cpu = False, "idle", True
         self.stats = dict(prefetch_sure=0, prefetch_weak=0, prefetch_promoted=0, tokens=0, uses=0, hitA=0, hitB=0, missC=0, prefetch_used=0, prefetch=0, prefetch_wasted=0, prefetch_cancelled=0, slot_new=0, slot_reused=0, skipped=0,
                           substituted=0, io_wait_s=0.0, gpu_wait_s=0.0, host_s=0.0, cpu_s=0.0, disk_busy_s=0.0,
                           plane_loads=0, full_loads=0, upgrades=0, low_uses=0)
         self._live = False
         try:  # here, so the dashboard's start is not timed as the first token
-            from pockettitan import telemetry
+            from lowen import telemetry
             self._live = telemetry.attach(self, self.path.name)
         except Exception:  # noqa: BLE001
             self._live = None
@@ -242,7 +242,7 @@ class MacEngine:
         self._glog = {}
         self.score = self.lfu.score
         if self.preload:
-            from pockettitan.core.warmstart import order  # the user's most used experts first, if a profile exists
+            from lowen.core.warmstart import order  # the user's most used experts first, if a profile exists
             keys = order(self.warm, self.L, self.E, self.nB)
             for j in range(0, len(keys), 64):
                 for kk in keys[j:j + 64]:
@@ -333,7 +333,7 @@ class MacEngine:
         if isinstance(b, ZSlot):
             self.slot_of[key] = b  # the expert's arrays are views of it: free again when the expert is evicted
         if self.src is not None:
-            from pockettitan.gguf_experts import GGUFExpert
+            from lowen.gguf_experts import GGUFExpert
             return GGUFExpert(b, self.src.layers[key[0]])
         return Expert(b, self.lay)
 
@@ -478,7 +478,7 @@ class MacEngine:
         live = self._live
         if live is False:
             try:
-                from pockettitan import telemetry
+                from lowen import telemetry
                 live = telemetry.attach(self, self.path.name)
             except Exception:  # noqa: BLE001  never a reason to stop the engine
                 live = None
@@ -551,7 +551,7 @@ class MacEngine:
 
     def save_profile(self):
         if self.profile:
-            from pockettitan.core.warmstart import save
+            from lowen.core.warmstart import save
             save(self.profile, self.uses, self.L, self.E)
 
     def close(self):
@@ -560,7 +560,7 @@ class MacEngine:
             self._live.close()
         self.file.close()
         if self.model_type == "qwen4_moe":
-            from pockettitan import mlx_qwen4
+            from lowen import mlx_qwen4
             mlx_qwen4.close(self.model)
             emb = self.model.model.embed_tokens
             if hasattr(emb, "close"):  # gguf_dense.DiskEmbedding: its file descriptor

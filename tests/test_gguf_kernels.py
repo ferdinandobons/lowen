@@ -1,4 +1,4 @@
-"""GGUF block matvec kernels (lowmeminfer/gguf_kernels.py) against gguf-py's numpy dequantization, on random blocks."""
+"""GGUF block matvec kernels (lowen/gguf_kernels.py) against gguf-py's numpy dequantization, on random blocks."""
 import unittest
 
 import numpy as np
@@ -6,7 +6,7 @@ import numpy as np
 try:
     import gguf
     import mlx.core as mx
-    from lowmeminfer import gguf_kernels as gk
+    from lowen import gguf_kernels as gk
 except ImportError:  # no MLX or no gguf-py
     gk = None
 
@@ -76,7 +76,7 @@ class Matvec(unittest.TestCase):
 
     def test_packed_full_expert(self):
         from unittest.mock import patch
-        from lowmeminfer import gguf_experts as ge
+        from lowen import gguf_experts as ge
 
         for fused in (False, True):
             with patch.object(ge, "FUSE_GU", fused):

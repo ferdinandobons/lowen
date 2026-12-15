@@ -22,7 +22,7 @@ CHUNK = 64 << 20
 
 def fetch(url, start, end, f):
     """Bytes [start, end) of url written at the same offset of the open file f."""
-    req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end - 1}", "User-Agent": "lowmeminfer"})
+    req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end - 1}", "User-Agent": "lowen"})
     with urllib.request.urlopen(req, timeout=120) as r:
         if r.status != 206:
             raise RuntimeError(f"no range support: HTTP {r.status}")
@@ -68,7 +68,7 @@ def main():
     dest = Path(a.dest)
     path = dest / a.fname
     path.parent.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "lowmeminfer"})
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "lowen"})
     with urllib.request.urlopen(req, timeout=60) as response:
         size = int(response.headers["Content-Length"])
     if size <= 0 or a.header_mb < 1:

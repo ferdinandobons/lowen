@@ -1,6 +1,6 @@
 """Look ahead in a known sequence of layer sizes without predicting routing."""
 import unittest
-from lowmeminfer.core.slot_distance import distances, make_room, victim
+from lowen.core.slot_distance import distances, make_room, victim
 
 
 class SlotDistance(unittest.TestCase):

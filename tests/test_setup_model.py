@@ -18,7 +18,7 @@ class GuidedSetup(unittest.TestCase):
         self.base = self.home / "models"
         self.model = self.base / sm.MODEL
         self.enterContext(patch.object(Path, "home", return_value=self.home))
-        self.enterContext(patch.object(sm, "CLI", self.home / "lowmeminfer"))
+        self.enterContext(patch.object(sm, "CLI", self.home / "lowen"))
         (self.home / "hf").touch()
         self.enterContext(patch.dict(os.environ, {}, clear=True))
         self.display = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -80,7 +80,7 @@ class GuidedSetup(unittest.TestCase):
         self.assertFalse(self.base.exists())
 
     def test_custom_path(self):
-        os.environ["LOWMEMINFER_MODEL"] = str(self.home)
+        os.environ["LOWEN_MODEL"] = str(self.home)
         with self.assertRaises(OSError):
             sm.setup()
         (self.home / "config.json").touch()

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 try:
     import mlx.core as mx
-    from lowmeminfer.fast_mlx import MacEngine
+    from lowen.fast_mlx import MacEngine
 except ImportError:
     MacEngine = None
 
@@ -13,7 +13,7 @@ except ImportError:
 @unittest.skipIf(MacEngine is None, "needs MLX")
 class PromptBudget(unittest.TestCase):
     def setUp(self):
-        eng = SimpleNamespace(model_type="qwen4_moe", prompt_budget=750_000_000, prompt_trim=False,
+        eng = SimpleNamespace(live_memory=None, model_type="qwen4_moe", prompt_budget=750_000_000, prompt_trim=False,
                               budget=1_500_000_000, stats=dict(prompt_budget_chunks=0))
         self.eng, self.seen = eng, []
 
@@ -29,6 +29,13 @@ class PromptBudget(unittest.TestCase):
             self.assertEqual(self.eng.budget, 1_500_000_000)
         self.assertEqual(self.seen, [1.5e9, 750e6, 750e6, 1.5e9, 1.5e9])
         self.assertEqual(self.eng.stats["prompt_budget_chunks"], 2)
+
+    def test_lower_live_limit_wins_before_prompt(self):
+        self.eng.live_memory = Mock()
+        self.eng.live_memory.apply.side_effect = lambda: setattr(self.eng, "budget", 500_000_000)
+        MacEngine.forward(self.eng, [1] * 512, None, False)
+        self.assertEqual(self.seen, [500_000_000])
+        self.assertEqual(self.eng.budget, 500_000_000)
 
     def test_disabled(self):
         self.eng.prompt_budget = None

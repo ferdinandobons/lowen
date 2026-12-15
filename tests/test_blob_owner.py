@@ -4,7 +4,7 @@ import threading
 import unittest
 import weakref
 
-from lowmeminfer.core.blobio import BlobFile
+from lowen.core.blobio import BlobFile
 
 
 class Owner:

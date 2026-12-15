@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from lowmeminfer import chatui as ui
+from lowen import chatui as ui
 
 
 class Markdown(unittest.TestCase):
@@ -69,11 +69,11 @@ class Markdown(unittest.TestCase):
 
     def test_startup(self):
         st = ui.Style(io.StringIO())
-        self.assertEqual(st.startup("model", "mlx"), "LowMemInfer / model")
+        self.assertEqual(st.startup("model", "mlx"), "Lowen / model")
         st.on = True
         with patch.dict("os.environ", {"TERM": "xterm-256color", "TERM_PROGRAM": "Apple_Terminal"}, clear=True):
             banner = st.startup("Qwen", "mlx")
-            self.assertIn("L O W M E M", banner)
+            self.assertIn("L O W E N", banner)
             self.assertIn("MLX · Metal", banner)
             self.assertNotIn("1337;", banner)
             with patch.dict("os.environ", TERM_PROGRAM="iTerm.app"):
@@ -81,7 +81,7 @@ class Markdown(unittest.TestCase):
                 with patch.dict("os.environ", TMUX="1"):
                     self.assertNotIn("1337;", st.startup("Qwen", "mlx"))
             with patch.object(st, "width", return_value=32):
-                self.assertEqual(st.startup("Qwen", "mlx"), "LowMemInfer / Qwen")
+                self.assertEqual(st.startup("Qwen", "mlx"), "Lowen / Qwen")
 
     def test_globs(self):
         self.assertEqual(self.render("Use *.txt or *.md"), "Use *.txt or *.md")

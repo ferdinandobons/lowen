@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
-            lowmeminfer
+            lowen
       - name: Summarize public submissions without logging issue content
         shell: bash
         env:

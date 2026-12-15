@@ -1,4 +1,4 @@
-"""lowmeminfer/csrc/moe_cpu.c vs the GPU kernel path (lowmeminfer/kernels.py + fast.py glue) on real expert blobs
+"""lowen/csrc/moe_cpu.c vs the GPU kernel path (lowen/kernels.py + fast.py glue) on real expert blobs
 (first experts of layer 0 of experts_pc.bin), and on random blobs with group size 32 and 64 (vs the GPU kernel
 and an fp32 dequantized reference). Also times the CPU kernel.
 python tests/test_cpu_kernel.py [<model dir>]"""
@@ -7,9 +7,9 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lowmeminfer.cpu_ext import load  # noqa: E402
-from lowmeminfer.kernels import qmv2, pack_blob  # noqa: E402
-from lowmeminfer.torch_model import dequant  # noqa: E402
+from lowen.cpu_ext import load  # noqa: E402
+from lowen.kernels import qmv2, pack_blob  # noqa: E402
+from lowen.torch_model import dequant  # noqa: E402
 
 BF = torch.bfloat16
 m = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "models/Qwen3-30B-A3B-Instruct-2507-4bit"

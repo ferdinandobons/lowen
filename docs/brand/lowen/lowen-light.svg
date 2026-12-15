@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 826 152" role="img" aria-label="Lowen">
+  <g transform="translate(4 4) scale(.5625)"><rect rx="56" width="256" height="256" fill="#202225"/>
+  <defs>
+    <!-- Both contours of each face are separated by exactly 18 units. -->
+    <g id="layer">
+      <path fill="#92979e" d="M-96 0 Q-96 3.375 -90 6.75 L-6 54 Q0 57.375 6 54 L90 6.75 Q96 3.375 96 0 V18 Q96 21.375 90 24.75 L6 72 Q0 75.375 -6 72 L-90 24.75 Q-96 21.375 -96 18Z"/>
+      <path fill="#717780" d="M0 55.6875 Q3 55.6875 6 54 L90 6.75 Q96 3.375 96 0 V18 Q96 21.375 90 24.75 L6 72 Q3 73.6875 0 73.6875Z"/>
+    </g>
+    <g id="tile">
+      <path fill="#5bb5ee" d="M-32 0H32V18 Q32 19.125 30 20.25 L2 36 Q0 37.125 -2 36 L-30 20.25 Q-32 19.125 -32 18Z"/>
+      <path fill="#318bd0" d="M0 0H32V18 Q32 19.125 30 20.25 L2 36 Q1 36.5625 0 36.5625Z"/>
+      <path fill="#94d4ff" d="M-32 0 Q-32 -1.125 -30 -2.25 L-2 -18 Q0 -19.125 2 -18 L30 -2.25 Q32 -1.125 32 0 T30 2.25 L2 18 Q0 19.125 -2 18 L-30 2.25 Q-32 1.125 -32 0Z"/>
+    </g>
+  </defs>
+  <g transform="translate(125 99)">
+    <use href="#layer" y="60"/>
+    <use href="#layer" y="30"/>
+    <use href="#layer"/>
+    <path fill="#c2c6cb" d="M-96 0 Q-96 -3.375 -90 -6.75 L-6 -54 Q0 -57.375 6 -54 L30 -40.5 Q34 -38.25 30 -36 L2 -20.25 Q-2 -18 2 -15.75 L30 0 Q32 1.125 34 0 L64 -16.875 Q67 -18.5625 70 -16.875 L90 -6.75 Q96 -3.375 96 0 T90 6.75 L6 54 Q0 57.375 -6 54 L-90 6.75 Q-96 3.375 -96 0Z"/>
+    <use href="#tile" x="70" y="-58"/>
+  </g>
+</g>
+  <text x="176" y="111" font-family="-apple-system, Helvetica Neue, Arial, sans-serif" font-weight="700" font-size="100" textLength="626" lengthAdjust="spacingAndGlyphs" fill="#202225">Lowen</text>
+</svg>

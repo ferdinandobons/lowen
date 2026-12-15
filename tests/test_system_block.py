@@ -1,8 +1,8 @@
 """Whole-block disk reuse for Qwen4's two leading system messages, without MLX."""
 import unittest
 
-from lowmeminfer import generate as g
-from lowmeminfer.promptstore import system_block
+from lowen import generate as g
+from lowen.promptstore import system_block
 from tests.test_prefix_checkpoint import State, Tokens, run
 
 
