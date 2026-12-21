@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.5.1](https://github.com/ferdinandobons/lowen/releases/tag/v0.5.1) · 2026-12-21
+
+### Faster model preparation on Apple Silicon
+
+- Lowen now uses Metal automatically to prepare large Q5_K weights. The app and CLI keep the original weight bits, use CPU packing for small matrices and reuse existing model files.
+- The loader limits temporary memory and avoids an extra copy of the output layer when MLX supports shared memory. On the 500 MB expert cache plan, Lowen can free slots earlier while reading a prompt. The context and expert selection stay unchanged.
+- Turn on **Menu bar** in Settings to see the full-color Lowen logo and access status and controls.
+
+On one 8 GB M2 Air, model preparation averaged **3.65 s with Metal and 4.94 s with tiled CPU packing** in the same build (26.1% less time). Four sessions used a 500 MB expert cache. All eight short replies and 24 vocabulary score vectors matched their references. Peak memory averaged 6.8 MiB higher and the follow-up started about 0.05 s later with Metal. This test measures one stage of startup. It does not establish a change in sustained tokens per second. [Method and measurements](https://github.com/ferdinandobons/lowen/blob/v0.5.1/docs/ENGINEERING.md#model-preparation-on-apple-silicon).
+
+### Install or update
+
+[Download Lowen.dmg](https://github.com/ferdinandobons/lowen/releases/download/v0.5.1/Lowen.dmg) · [SHA-256 checksum](https://github.com/ferdinandobons/lowen/releases/download/v0.5.1/Lowen.dmg.sha256)
+
+The signed, notarized app requires Apple Silicon and macOS 14 or later. Tested on macOS 27. Check for updates in Settings, or quit Lowen and drag the app from the DMG into Applications. Your existing model and saved chats stay in place. The optional Qwen4 download takes about 37 GB. [Setup and Terminal access](https://github.com/ferdinandobons/lowen/tree/v0.5.1#install-the-mac-app).
+
 ## [v0.5.0](https://github.com/ferdinandobons/lowen/releases/tag/v0.5.0) · 2026-12-15
 
 ### Lowen for Mac

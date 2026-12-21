@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ferdinandobons/lowen/releases/latest/download/Lowen.dmg"><strong>Download Lowen for Mac ↓</strong></a> ·
-  <a href="https://github.com/ferdinandobons/lowen/releases/tag/v0.5.0">Latest release · v0.5.0</a> ·
+  <a href="https://github.com/ferdinandobons/lowen/releases/tag/v0.5.1">Latest release · v0.5.1</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#results-in-detail">Benchmarks</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -46,7 +46,7 @@ In Settings, check for updates or turn on **Menu bar** to show the full-color Lo
 
 | Choose | How to start |
 |---|---|
-| **Terminal** | Follow the [quick start](#quick-start), then run `lowen` to chat or `lowen --offline` to keep tools off. |
+| **Terminal** | Follow the [quick start](#quick-start), then run `lowen` to chat or `lowen --offline` to keep tools off. For one answer, use `lowen run "Explain tides in two sentences."` |
 | **Agents and apps** | [Start the local API server](#use-it-from-apps) and connect OpenCode, Claude Code, Codex CLI or another compatible client. |
 | **Mac app** | [Download and install](#install-the-mac-app) for chat, file import, optional local history, benchmarks and the API server. |
 

@@ -7,8 +7,8 @@ authors:
     given-names: Ferdinando
 type: software
 license: MIT
-version: 0.5.0
-date-released: 2026-12-15
+version: 0.5.1
+date-released: 2026-12-21
 repository-code: "https://github.com/ferdinandobons/lowen"
 url: "https://ferdinandobons.github.io/lowen/"
 keywords: [llm-inference, apple-silicon, mixture-of-experts, ssd-offloading, mlx, metal, qwen]
