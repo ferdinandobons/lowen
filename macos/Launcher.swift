@@ -22,7 +22,7 @@ struct Lowen: App {
         .defaultSize(width: 980, height: 720)
         .windowResizability(.contentMinSize)
         .commands { CommandGroup(replacing: .newItem) {} }
-        MenuBarExtra("Lowen", systemImage:"memorychip", isInserted:$menu) {
+        MenuBarExtra(isInserted:$menu) {
             Text("Lowen · " + (chat.running ? "Chat" : tools.serving ? "API running" : tools.running ? "Working" : "Idle"))
             if let free = MacMemory.available() { Text(String(format:"%.2f GB available", free)) }
             Button("Show Lowen") {
@@ -31,6 +31,8 @@ struct Lowen: App {
             }
             if tools.serving { Button("Stop API server") { tools.stop() } }
             if chat.running && !chat.busy { Button("Unload model") { chat.stop() } }
+        } label: {
+            Image("LowenMenu").renderingMode(.original).accessibilityLabel("Lowen")
         }
     }
 }

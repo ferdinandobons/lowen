@@ -692,15 +692,19 @@ class Qwen4Model(nn.Module):
         self.first_attention = a.layer_types.index("full_attention")
         self.first_linear = a.layer_types.index("linear_attention")
 
+    def _expand(self, h):
+        h = mx.tile(h, (1, 1, self.hc))
+        if FP32_STREAM:
+            h = h.astype(mx.float32)
+        return h
+
     def __call__(self, ids, cache=None):
         h = self.embed_tokens(ids)
         if cache is None:
             cache = [None] * len(self.layers)
         mask = create_attention_mask(h, cache[self.first_attention])
         conv_mask = create_ssm_mask(h, cache[self.first_linear])
-        h = mx.tile(h, (1, 1, self.hc))
-        if FP32_STREAM:
-            h = h.astype(mx.float32)
+        h = self._expand(h)
         # the PLE layers' n-gram rows depend on the ids only: their reads (~1 ms, cold rows) start now and run while
         # the layers below are built and computed (the PLE layer is layer 1: under layer 0's router sync and reads)
         started = [layer.ple.start(ids, c) if layer.ple is not None and conv_mask is None else None
@@ -708,6 +712,39 @@ class Qwen4Model(nn.Module):
         for layer, c, st in zip(self.layers, cache, started):
             h = layer(h, mask=mask, conv_mask=conv_mask, cache=c, ids=ids, started=st)
         return self.hyper_connection_mixer(h)
+
+    def checkpoint_pair(self, prefix, suffix, cache, lfu):
+        """Two separate forward shapes, traversed in layer order on a fresh cache.
+
+        The suffix at layer i only needs that layer's prefix state and the
+        suffix output of i-1. Materialize each output before the other branch
+        can evict and reuse a buffer. Its router does not depend on this output.
+        """
+        cut = prefix.shape[1]
+        if any(c.offset for c in cache if c.is_trimmable()):
+            raise ValueError("Paired prefill needs an empty KV cache")
+        left, right = self._expand(self.embed_tokens(prefix)), self._expand(self.embed_tokens(suffix))
+        snap = dict(pos=cut, st=[])
+        tick = lfu.t
+        try:
+            for layer, c in zip(self.layers, cache, strict=True):
+                attn = c.is_trimmable()
+                lfu.t = tick
+                left = layer(left, create_attention_mask(left, c) if attn else None,
+                             None if attn else create_ssm_mask(left, c), c, prefix)
+                mx.eval(left)
+                if attn and c.offset != cut:
+                    raise ValueError("Unexpected checkpoint position")
+                snap["st"].append(None if attn else list(c.cache))
+                # The prefix state, including n-gram history, is now available.
+                # Match the LFU time of the second ordinary prefill call.
+                lfu.t = tick + 1
+                right = layer(right, create_attention_mask(right, c) if attn else None,
+                              None if attn else create_ssm_mask(right, c), c, suffix)
+                mx.eval(right)
+        finally:
+            lfu.t = tick
+        return self.hyper_connection_mixer(right), snap
 
 
 class Model(nn.Module):

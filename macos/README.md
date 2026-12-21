@@ -59,7 +59,7 @@ Installed capacity uses GiB. Live readings use decimal GB, like the memory plann
 
 ### Other settings and attachments
 
-Menu bar controls and automatic GitHub release checks are optional. Installing an update requires confirmation. Only newer signed and notarized compatible builds are accepted.
+Menu bar controls and automatic GitHub release checks are optional. Turn on **Menu bar** in Settings to show the full-color Lowen logo in the macOS menu bar. Click it for status and controls. Installing an update requires confirmation. Only newer signed and notarized compatible builds are accepted.
 
 The app always uses a dark appearance. Choose **Thinking** next to the globe to set the
 effort for the next message. The app remembers your choice, initially **Low**. Changing levels

@@ -9,6 +9,7 @@ app="$mount_dir/Lowen.app"
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 "${PYTHON:-$here/../.venv/bin/python}" -IB "$here/check_sources.py" "$app/Contents"
 codesign --verify --strict "$app"
+swift -module-cache-path "$here/.build/SwiftCache" "$here/test_menu_bar.swift" "$app/Contents/Resources"
 [ "$(readlink "$mount_dir/Applications")" = /Applications ]
 [ -s "$mount_dir/.background.tiff" ]
 [ -s "$mount_dir/.DS_Store" ]
@@ -33,9 +34,20 @@ import mlx.core as mx
 from mlx_lm.utils import load_model
 from transformers import AutoTokenizer
 from transformers.utils.chat_template_utils import render_jinja_template
-from lowen import live_memory, mlx_qwen4, gguf_kernels
+from lowen import live_memory, mlx_qwen4, gguf_dense, gguf_kernels, gguf_q5
 assert mx.sum(mx.arange(5)).item() == 10
 gguf_kernels.selftest()
+# Check the actual default dispatch inside the clean drag-installed copy.
+import numpy as np
+from unittest.mock import patch
+raw = np.random.default_rng(35873).integers(256, size=(64, 8 * 176), dtype=np.uint8)
+with patch.object(gguf_q5, "compact", wraps=gguf_q5.compact) as convert:
+    linear = gguf_dense._linear_from(None, raw, "Q5_K")
+    convert.assert_called_once()
+for key, expected in zip(("weight", "scales", "biases", "sc", "m"),
+                         gguf_dense._pack5_tiled(raw, 2048), strict=True):
+    assert np.asarray(getattr(linear, key)).tobytes() == expected.tobytes()
+print("Verified default Q5_K Metal dispatch and identical packed weights")
 rendered, _ = render_jinja_template(conversations=[[dict(role="user", content="Hello")]],
                                     chat_template="{{ messages[0].content }}")
 assert rendered == ["Hello"]

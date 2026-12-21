@@ -3,6 +3,31 @@
 Lowen is not a general engine with a small-memory mode. It is built around one machine, an 8 GB Apple Silicon
 Mac, and one model, Qwen4-35B. Every part was measured on that Mac first, then designed to fit what the hardware can do.
 
+## Model preparation on Apple Silicon
+
+The Mac app and CLI use Metal to rearrange compact Q5_K weights when Metal is available, the GPU is the default MLX device and the matrix has at least 131,072 values. Smaller matrices stay on the CPU. Lowen preserves the five-bit codes, scales and minima. The model files on disk stay unchanged.
+
+We compared automatic Metal packing with tiled CPU packing in the same signed build on one 8 GB M2 MacBook Air. Four fresh processes ran in the order Metal, CPU, CPU, Metal. Each used Qwen4-35B GSQ, a 500 MB expert cache, a 16,384-token context and the same two short questions. The table shows two-run means per path. Preparation excludes window and shell startup, memory checks and prompt processing.
+
+| Measure | Tiled CPU | Automatic Metal |
+|---|---:|---:|
+| Model preparation | 4.938 s | 3.648 s |
+| CPU time during preparation | 2.791 s | 1.507 s |
+| Peak process footprint over the session | 2,839.9 MiB | 2,846.8 MiB |
+| First token after preparation | 7.197 s | 7.132 s |
+| First token on the follow-up | 3.278 s | 3.327 s |
+
+Preparation took 26.1% less time. Peak footprint rose by 6.8 MiB and the follow-up took about 0.05 s longer to start. We observed no additional swap-outs or memory pressure warnings. All eight generated replies and the digests of 24 complete vocabulary score vectors matched their references. These short tests cannot establish sustained decode speed, equality for other prompts or a speedup over a previous release.
+
+For an offline check from a source installation with the same model and dependencies, run the commands below in separate sessions. Exit the first chat with `/exit` before starting the second. Use the same questions in both. The time to reach the prompt includes additional startup work.
+
+```sh
+lowen --offline --ram-budget-gb 3.17
+PT_Q5_METAL=0 PT_DENSE_START=1 PT_Q5_TILED=1 lowen --offline --ram-budget-gb 3.17
+```
+
+The budget limits the model plan. Lowen still checks available memory. To check the packed bits on synthetic matrices from the source checkout, run `.venv/bin/python -B -m unittest tests.test_gguf_q5 tests.test_q5_tiled`.
+
 ## Long-document tests
 
 On 12 December 2026 we tested two documents on one MacBook Air M2 with 8 GB, the internal SSD and Codex open. Each document ran in four fresh processes in the order ordinary, optimized, optimized, ordinary. The table shows the mean of each pair. The model was loaded before timing began. The first token ends the reading phase.
@@ -56,6 +81,23 @@ Across eight two-turn sessions (two series in opposite order, four runs per conf
   token from 372 MB to 301 MB in our tests, before the other improvements.
 
 **Reading the model file exactly**
+- The [Mac engine](#model-preparation-on-apple-silicon)
+  selects Metal automatically for eligible Q5_K weights. The previous CPU path remains available.
+- Finite BF16 projection weights are already in the right format. Lowen copies their bits directly.
+  If a matrix contains a nonfinite value, the original conversion preserves the device's handling of NaNs.
+  For Q4_K, Lowen rearranges pairs of four-bit weights in small batches. On macOS, large temporary
+  read buffers use anonymous mappings so the last view can release their storage.
+- During loading, Metal reassembles large compact Q5_K projections directly from their original five-bit codes.
+  The CPU path handles small inputs. Both preserve the original scale and minimum bits. Set `PT_Q5_METAL=0`
+  for one process to compare with CPU packing.
+- During Qwen4 GGUF startup, the engine limits the cache of unused MLX buffers to 8 MiB until the
+  weights are evaluated. When MLX supports shared memory, Lowen reads the Q6_K output layer into its
+  final buffer, avoiding a temporary 398 MiB copy on Qwen4-35B. This preserves the expert cache and
+  context plan. Setting `LOWEN_MLX_ZEROCOPY=0` retains the copied read.
+- On the 500 MB expert plan, a multi-token prompt can require a full layer of incoming weights.
+  Once the first read starts, Lowen can free the same least-used slots that the incoming weights
+  will replace. During this step it also limits unused MLX buffers to 8 MiB. The usual allocator
+  limit returns for generation. Context length, selected experts and model weights stay the same.
 - Everything comes from the one published file: the large compressed parts and the small parts used for every word.
   The small parts are repacked bit for bit into formats the Mac's GPU reads fast, and checked against the reference
   reader (811 checks).

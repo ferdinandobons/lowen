@@ -103,7 +103,9 @@ Standard chat can search Parallel and open public HTTPS pages automatically. Que
 
 At `[You]`, ask a short question. Use `/stats` for speed, memory and time to first token, `/new` to clear the conversation and `/exit` to quit. The model loads once per session. Reading your first prompt takes additional time.
 
-On the test MacBook Air M2 with 8 GB, the automatic plan selected a 1.5 GB expert cache and a 16,384-token context. Two offline launches with the updated loader took 13.1 and 13.2 seconds to reach the input prompt. These measurements used the default model folder with the saved expert profile disabled. Other apps can affect both load time and generation speed.
+In an earlier test on an 8 GB M2 MacBook Air, two offline launches took 13.1 and 13.2 seconds to reach the input prompt. The automatic plan selected a 1.5 GB expert cache and a 16,384-token context. Those runs used the default model folder with the saved expert profile disabled.
+
+Lowen now uses Metal automatically for eligible Q5_K weights. A [separate comparison](ENGINEERING.md#model-preparation-on-apple-silicon) timed model preparation alone with a 500 MB expert cache. Your available memory affects the plan, load time and generation speed.
 
 To connect an app or coding agent, exit chat first and follow [the local server instructions](../README.md#use-it-from-apps).
 

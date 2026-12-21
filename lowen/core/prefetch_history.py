@@ -24,7 +24,7 @@ class PrefetchHistory:
         self.scores = [[3] * self.experts for _ in self.layer_bytes]
         self.pending = []
 
-    def defer(self, key):
+    def defer(self, key, weight=None):
         layer, expert = key
         delayed = self.scores[layer][expert] < 0
         self.pending.append((key, delayed))

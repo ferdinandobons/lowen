@@ -40,7 +40,7 @@ lowen() { "/Applications/Lowen.app/Contents/Resources/engine/.venv/bin/lowen" "$
 lowen
 ```
 
-Open Settings to check for updates. To uninstall, quit Lowen and move the app to the Trash. Model files and saved chats remain on disk. Remove the shell function if you added it.
+In Settings, check for updates or turn on **Menu bar** to show the full-color Lowen logo with status and controls. Updating the app keeps the existing model files. To uninstall, quit Lowen and move the app to the Trash. Model files and saved chats remain on disk. Remove the shell function if you added it.
 
 ## Three ways to use Lowen
 
@@ -157,9 +157,11 @@ To uninstall the package from this project environment, run `.venv/bin/python -m
 
 ## What makes Lowen different
 
-On one MacBook Air M2 with 8 GB, two offline launches averaged **13.1 seconds to the input prompt**, compared with 24.6 seconds for two alternating runs with the previous loader. The new loader avoids decoding unused tokenizer metadata with gguf 0.19.0 and packs dense 4-bit and 8-bit values directly. Both versions used the same weights. System swap writes were higher in aggregate on the new loader runs. This comparison measures startup only.
+Lowen now uses Metal automatically to prepare large Q5_K weights on compatible Macs. The app and CLI read the same model files. You can keep your existing download.
 
-Lowen combines three techniques to run the published Qwen4 weights on an 8 GB Mac.
+On an 8 GB M2 Air with a 500 MB expert cache, model preparation averaged **3.65 s with Metal and 4.94 s with tiled CPU packing** in the same build. All eight short replies matched. Peak memory averaged 6.8 MiB higher with Metal. This measures one stage of startup. [See the method, memory use and first-token timings](docs/ENGINEERING.md#model-preparation-on-apple-silicon).
+
+Lowen combines four techniques to run the published Qwen4 weights on an 8 GB Mac.
 
 - **Keep expert reads safe.** Pending SSD reads retain their destination buffers. If loading is interrupted, a completed buffer cannot be recycled twice on retry. Invalid expert frequency profiles are ignored.
 - **Read only the parts needed now.** The most frequently used experts stay in RAM. The engine starts likely SSD reads while the GPU works and gives confirmed requests priority. A wrong prediction costs time, never a skipped calculation.

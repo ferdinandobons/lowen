@@ -9,6 +9,8 @@ compile() {
 }
 compile -typecheck Launcher.swift Tools.swift Models.swift Updates.swift Conversation.swift ChatPane.swift \
     WebText.swift ImageText.swift DocumentText.swift
+swift -module-cache-path "$PWD/.build/SwiftCache" Artwork.swift "$testdir" --menu-bar
+swift -module-cache-path "$PWD/.build/SwiftCache" test_menu_bar.swift "$testdir"
 for test in activity history web_text; do
     compile Conversation.swift DocumentText.swift ImageText.swift WebText.swift "test_$test.swift" -o "$testdir/$test"
     CFFIXED_USER_HOME=$(mktemp -d "${TMPDIR:-/tmp}/lowen-history.XXXXXXXX")

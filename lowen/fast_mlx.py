@@ -20,7 +20,7 @@ import os
 import threading
 import time
 from bisect import bisect_left
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 import mlx.core as mx
@@ -28,8 +28,8 @@ import mlx.nn as nn
 import numpy as np
 from concurrent.futures import CancelledError
 
-from lowen import gguf_index
-from lowen.core import policy, slot_distance
+from lowen import autoconfig, gguf_index
+from lowen.core import demand, policy, slot_distance
 from lowen.core.blobio import BlobFile, read_expert
 from lowen.core.lfu import LfuScores
 from lowen.core.prefetch_history import PrefetchHistory
@@ -56,11 +56,16 @@ class ZSlot:
     the expert's arrays are views of it. Saves one copy of every expert read (E68 profile: ~67 ms/token on the M2)."""
     __slots__ = ("a", "v", "off", "n")
 
-    def __init__(self, n):
-        a = mx.zeros((n + 16384,), dtype=mx.uint8, stream=mx.cpu)  # Full: a real buffer, not a broadcast
+    def __init__(self, n, *, compact=False):
+        a = mx.zeros((n if compact else n + 16384,), dtype=mx.uint8, stream=mx.cpu)  # Full: a real buffer, not a broadcast
         mx.eval(a)
         v = np.array(a, copy=False)  # raises if MLX cannot hand out its memory
         off = (-v.ctypes.data) % 16384  # direct I/O alignment (Apple page size)
+        if compact and off:
+            # The allocator does not promise page alignment. Retry before exposing a read address.
+            del v, a
+            self.__init__(n)
+            return
         self.a, self.v, self.off, self.n = a, v[off:off + n], off, n
 
     @property
@@ -134,6 +139,28 @@ def experts_sum(exs, ws, x, gs, I):
     return mx.quantized_matmul(a.reshape(1, k * I), *dn, transpose=True, group_size=gs, bits=4)
 
 
+@contextmanager
+def _limit_gguf_buffers():
+    """Temporarily bound unused MLX buffers. Never replace a stricter caller limit."""
+    limit = 8 * 2**20
+    previous = mx.set_cache_limit(limit)
+    try:
+        if previous < limit:
+            mx.set_cache_limit(previous)
+        yield
+    finally:
+        mx.set_cache_limit(previous)
+
+
+def _small_prefill(engine, count):
+    """Only ordinary multi-token prompts at the minimum exact GGUF cache tier."""
+    return (count > 1 and getattr(engine, "_exact_dense", False) and not engine.decoding
+            and engine.budget <= autoconfig.MIN_RAM_TIER_GB * 1e9 and engine.zc and engine.exact_slots
+            and engine.slab is None and not engine.slot_pool and not engine.probation
+            and engine.prompt_budget is None and engine.prefill_tau is None
+            and not engine.packed_prefill and not engine.ordered_width)
+
+
 class MacEngine:
     @gguf_index.loading()
     def __init__(self, path, cache_gb=1.5, skip_tau=None, sub_ranks=0, prefill_tau=None, prefetch=True,
@@ -177,49 +204,51 @@ class MacEngine:
         self.dense_report = None
         if dense_gguf and self.model_type != "qwen4_moe":
             raise ValueError("dense_gguf: only for qwen4_moe (lowen/gguf_dense.py)")
-        if self.model_type == "qwen4_moe":  # not in mlx-lm 0.32: Lowen's port (n-gram rows read from disk)
-            from lowen import mlx_qwen4
-            # with dense_gguf the MLX directory may hold only config / tokenizer (no safetensors): the skeleton then
-            # comes from config.json and every weight from the GGUF; ngram_gguf: the n-gram rows from DASLab's file
-            # skeleton=True: no MLX weight even if present (the n-gram tables still from them without ngram_gguf):
-            # the check that the skeleton build gives the same model before the MLX files are deleted
-            weights = any(self.path.glob("model*.safetensors")) and not skeleton
-            if skeleton and not dense_gguf:
-                raise ValueError("skeleton needs dense_gguf")
-            if not weights and not dense_gguf:
-                raise FileNotFoundError(f"{self.path}: no safetensors (only usable with dense_gguf)")
-            if not weights and not ngram_gguf and not skeleton:
-                raise FileNotFoundError(f"{self.path}: no safetensors, so no n-gram tables: ngram_gguf is needed")
-            if not weights and dense_check:
-                raise ValueError("dense_check compares with the MLX checkpoint's weights: there are none")
-            dense_path = (gguf if dense_gguf is True else dense_gguf) if dense_gguf else None
-            if dense_gguf and not dense_path:
-                raise ValueError("dense_gguf=True takes the tensors from `gguf`: none given")
-            # the n-gram table's head offsets are metadata of the main GGUF (GGUFNGram checks them)
-            self.model, self.config = mlx_qwen4.load(self.path, ngram_gguf=ngram_gguf, weights=weights, mlx_ngram=skeleton,
-                                                     meta_gguf=dense_path or gguf)
-            if dense_gguf:  # C1: every non-expert tensor from the GGUF too (lowen/gguf_dense.py)
-                from lowen.gguf_dense import load_dense
-                self.dense_report = load_dense(self.model, dense_path, check=dense_check, log=log)
-                from lowen.gguf_dense import plan_affine
-                plan_affine(self.model, log=log)
-        else:
-            self.model, self.config = load_model(self.path, lazy=True, strict=False)  # slim checkpoints have no experts
-        self.tok = tokenizer if tokenizer is not None else load_tokenizer(self.path)
-        layers = self.model.model.layers if hasattr(self.model, "model") else self.model.layers
-        self.blocks = []
-        for i, layer in enumerate(layers):
-            mlp = getattr(layer, "mlp", None)
-            if mlp is None or not hasattr(mlp, "switch_mlp"):
-                raise ValueError(f"layer {i}: no MoE block with switch_mlp (dense layers are not supported yet)")
-            layer.mlp = StreamMoE(self, i, mlp)
-            # A4 (Qwen4): the guess for this layer is its own router on what its MoE mixer makes of the streams
-            object.__setattr__(layer.mlp, "_hcm", getattr(layer, "mlp_hyper_connection", None) if hc_guess else None)
-            self.blocks.append(layer.mlp)
-        assert len(self.blocks) == self.L, (len(self.blocks), self.L)
-        for i, b in enumerate(self.blocks):  # not attributes: MLX would nest the later blocks inside block i as children
-            object.__setattr__(b, "_ahead", self.blocks[i + 1:i + 1 + max(1, look)])
-        mx.eval(self.model.parameters())
+        self._exact_dense = bool(dense_gguf)
+        with _limit_gguf_buffers() if dense_gguf else nullcontext():
+            if self.model_type == "qwen4_moe":  # not in mlx-lm 0.32: Lowen's port (n-gram rows read from disk)
+                from lowen import mlx_qwen4
+                # with dense_gguf the MLX directory may hold only config / tokenizer (no safetensors): the skeleton then
+                # comes from config.json and every weight from the GGUF; ngram_gguf: the n-gram rows from DASLab's file
+                # skeleton=True: no MLX weight even if present (the n-gram tables still from them without ngram_gguf):
+                # the check that the skeleton build gives the same model before the MLX files are deleted
+                weights = any(self.path.glob("model*.safetensors")) and not skeleton
+                if skeleton and not dense_gguf:
+                    raise ValueError("skeleton needs dense_gguf")
+                if not weights and not dense_gguf:
+                    raise FileNotFoundError(f"{self.path}: no safetensors (only usable with dense_gguf)")
+                if not weights and not ngram_gguf and not skeleton:
+                    raise FileNotFoundError(f"{self.path}: no safetensors, so no n-gram tables: ngram_gguf is needed")
+                if not weights and dense_check:
+                    raise ValueError("dense_check compares with the MLX checkpoint's weights: there are none")
+                dense_path = (gguf if dense_gguf is True else dense_gguf) if dense_gguf else None
+                if dense_gguf and not dense_path:
+                    raise ValueError("dense_gguf=True takes the tensors from `gguf`: none given")
+                # the n-gram table's head offsets are metadata of the main GGUF (GGUFNGram checks them)
+                self.model, self.config = mlx_qwen4.load(self.path, ngram_gguf=ngram_gguf, weights=weights, mlx_ngram=skeleton,
+                                                         meta_gguf=dense_path or gguf)
+                if dense_gguf:  # C1: every non-expert tensor from the GGUF too (lowen/gguf_dense.py)
+                    from lowen.gguf_dense import load_dense
+                    self.dense_report = load_dense(self.model, dense_path, check=dense_check, log=log)
+                    from lowen.gguf_dense import plan_affine
+                    plan_affine(self.model, log=log)
+            else:
+                self.model, self.config = load_model(self.path, lazy=True, strict=False)  # slim checkpoints have no experts
+            self.tok = tokenizer if tokenizer is not None else load_tokenizer(self.path)
+            layers = self.model.model.layers if hasattr(self.model, "model") else self.model.layers
+            self.blocks = []
+            for i, layer in enumerate(layers):
+                mlp = getattr(layer, "mlp", None)
+                if mlp is None or not hasattr(mlp, "switch_mlp"):
+                    raise ValueError(f"layer {i}: no MoE block with switch_mlp (dense layers are not supported yet)")
+                layer.mlp = StreamMoE(self, i, mlp)
+                # A4 (Qwen4): the guess for this layer is its own router on what its MoE mixer makes of the streams
+                object.__setattr__(layer.mlp, "_hcm", getattr(layer, "mlp_hyper_connection", None) if hc_guess else None)
+                self.blocks.append(layer.mlp)
+            assert len(self.blocks) == self.L, (len(self.blocks), self.L)
+            for i, b in enumerate(self.blocks):  # not attributes: MLX would nest the later blocks inside block i as children
+                object.__setattr__(b, "_ahead", self.blocks[i + 1:i + 1 + max(1, look)])
+            mx.eval(self.model.parameters())
         self.resident_gb = sum(v.nbytes for _, v in _leaves(self.model.parameters())) / 1e9
         self.k = self.blocks[0].top_k
         self.skip_tau, self.prefill_tau, self.sub_ranks, self.do_prefetch = skip_tau, prefill_tau, sub_ranks, prefetch
@@ -251,6 +280,11 @@ class MacEngine:
         self.early_shared = os.environ.get("PT_EARLY_SHARED") == "1"
         self.slice_router = os.environ.get("PT_SLICE_ROUTER") == "1"
         self.overlap_graph = os.environ.get("PT_OVERLAP_GRAPH") == "1"
+        # C8a reduced-sync prototype: GPU slot lookup + miss flag before the expert part. Off by default.
+        self.slot_path = os.environ.get("PT_SLOT_PATH", "0") == "1"
+        self.group_experts = os.environ.get("PT_MOE_GROUP") == "1" and self.src is not None
+        width = os.environ.get("PT_MOE_ORDERED")
+        self.ordered_width = int(width) if self.src is not None and width in ("8", "16") else 0
         self._spec_guess, self._spec_pend = {}, None
         self.memprof = None  # bench/mac_prefill_mem.py: a callable(kind, layer, **values), called during the prompt
         self.spec_oracle = None  # C11 step 1 (bench/mac_f1.py): the recorded ids of each layer call, used as the guess
@@ -310,6 +344,10 @@ class MacEngine:
                           early_shared_calls=0, slice_router_calls=0, overlap_graph_experts=0, prompt_budget_chunks=0,
                           prompt_trim_bytes=0,
                           partial_guess=0, partial_guess_s=0.0, spec_made=0, spec_used=0, spec_res_missed=0,
+                          slot_accept=0, slot_miss=0, slot_false_miss=0,
+                          group_layers=0, group_mixed=0, group_projections=0,
+                          ordered_layers=0, ordered_windows=0, ordered_experts=0, checkpoint_pairs=0,
+                          checkpoint_reloads=0, checkpoint_reload_bytes=0, reserved_victims=0,
                           routed_nonres=0, read_failed=0, **PrefetchHistory.counters())
         self.spec_layer = {}  # C11, per layer: [speculated, used, routed resident not speculated, routed not resident]
         # M-RAM6 2 (default since batch 3: B A A B soaks +0.2 %, swap 0; peak -0.3 GB): the allocator keeps at most
@@ -392,6 +430,7 @@ class MacEngine:
             self.stats.update(PrefetchHistory.counters())
         self._glog, self._rev = {}, {}
         self.score = self.lfu.score
+        preload_start = self.file.bytes_read
         if self.preload:
             from lowen.core.warmstart import order  # the user's most used experts first, if a profile exists
             keys = order(self.warm, self.L, self.E, self.nB)
@@ -409,6 +448,7 @@ class MacEngine:
                         self._free(b)
             LOAD_PROGRESS["done"] = len(keys)
             self.prefetched.clear()
+        self.stats["preload_bytes"] = self.file.bytes_read - preload_start
         self.file.bytes_read = 0
 
     # ------------------------------------------------------------------------------------------------ I/O ----
@@ -449,7 +489,10 @@ class MacEngine:
                 return z
             self.stats["slot_new"] += 1
             t = time.perf_counter()
-            z = ZSlot(n)
+            compact = self.exact_slots and getattr(self, "_compact_trial", False)
+            z = ZSlot(n, compact=True) if compact else ZSlot(n)
+            if compact and z.a.size != n:
+                self.stats["slot_fallbacks"] += 1
             self.stats["slot_new_s"] = self.stats.get("slot_new_s", 0.0) + time.perf_counter() - t
             return z
         if self.free_bufs:
@@ -689,7 +732,7 @@ class MacEngine:
             x = self.cache[key]
         return x
 
-    def _get(self, key, protect):
+    def _get(self, key, protect, *, refill=False):
         if self.rtrace is not None:
             if key not in self.cache and key not in self.inflight:
                 self.submit(key)  # (as below) first: the request belongs to this read's event, not to an older one
@@ -712,7 +755,7 @@ class MacEngine:
             self.prefetched.discard(key)
             self.stale.discard(key)
             self.stats["prefetch_used"] += 1
-        else:
+        elif not refill:  # an explicit checkpoint refill is not a router miss
             self.stats["missC"] += 1
         t = time.perf_counter()
         fut.result()
@@ -862,6 +905,9 @@ class MacEngine:
                     h = self.model.model(mx.array([ids]), cache=cache)
                 finally:
                     self.budget = saved
+            elif not decoding and _small_prefill(self, len(ids)) and not os.getenv("PT_ALLOC_GB"):
+                with _limit_gguf_buffers():
+                    h = self.model.model(mx.array([ids]), cache=cache)
             else:
                 h = self.model.model(mx.array([ids]), cache=cache)
             return self.model.lm_head(h[:, -1:])[0, -1]
@@ -974,6 +1020,30 @@ def _lap(P, name, t0):
     t = time.perf_counter()
     P[name] = P.get(name, 0.0) + t - t0
     return t
+
+
+def _slot_experts(eng, block, xf, sc, slots, out):
+    """C8a accept: all top-k experts are resident in their layer's slab.
+
+    Same raw GGUF blocks and per-row kernels as GGUFExpert, with the router's addition order. `slots` is the lazy
+    int32 gather already evaluated in the router pack; no missing expert may reach this function.
+    """
+    from lowen import gguf_kernels as gk
+
+    i = block._idx
+    p = eng.src.layers[i]
+    z = eng.slab[i]
+    stride = eng.slab_S[i]
+    w = z.a[z.off:z.off + eng.slab_n[i] * stride]
+    ng, nu = p["gate"]["nb"], p["up"]["nb"]
+    h = gk.matvec_slots(p["gate"]["kind"], w, xf[0], p["gate"]["out"], slots, stride, 0, True)
+    u = gk.matvec_slots(p["up"]["kind"], w, xf[0], p["up"]["out"], slots, stride, ng, True)
+    y = gk.matvec_slots(p["down"]["kind"], w, nn.silu(h) * u, p["down"]["out"], slots, stride,
+                        ng + nu, False).astype(xf.dtype)
+    for j in range(block.top_k):  # bf16 addition is not associative: keep the router's order
+        term = sc[0, j:j + 1].astype(xf.dtype) * y[j:j + 1]
+        out = term if out is None else out + term
+    return out
 
 
 class StreamMoE(nn.Module):
@@ -1102,6 +1172,21 @@ class StreamMoE(nn.Module):
         # one transfer per layer instead of one per piece
         parts = [inds.astype(mx.float32).reshape(-1), sc.astype(mx.float32).reshape(-1)]
         parts += [e.astype(mx.float32).reshape(-1) for e in extra]
+        slot_path = (eng.slot_path and eng.decoding and T == 1 and not BATCH and eng.slab is not None
+                     and eng.zc and eng.src is not None and tau is None and not eng.planes
+                     and not eng.spec_out and not eng.partial_guess and not eng.early_shared
+                     and not eng.overlap_graph and eng.trace is None
+                     and not getattr(eng, "_shared_after_demand_trial", False)
+                     and not getattr(eng, "_after_cancel_trial", False)
+                     and not getattr(eng, "_reserve_layer_trial", False)
+                     and os.environ.get("PT_FUSE_GU", "0") != "1")
+        sl = miss = None
+        if slot_path:
+            row = mx.array(eng.table[i])
+            assert row.dtype == mx.int32, row.dtype  # -1 must stay signed when the miss flag is computed
+            sl = row[inds[0]]
+            miss = (sl < 0).any()
+            parts += [sl.astype(mx.float32).reshape(-1), mx.reshape(miss.astype(mx.float32), (1,))]
         pack = mx.concatenate(parts)
         spec = {}
         if eng.spec_out and T == 1 and eng.decoding and not BATCH and tau is None and not eng.planes:
@@ -1133,8 +1218,20 @@ class StreamMoE(nn.Module):
             eng.stats["slice_router_calls"] += 1
         else:
             hs = np.split(np.array(pack), np.cumsum([p.size for p in parts])[:-1].tolist())
+        if slot_path:
+            slot_miss_h = bool(hs[-1][0] > 0.5)
+            slots_h = hs[-2].astype(np.int32)
+            hs = hs[:-2]  # before every parser that indexes fields from the end (trace / guesses / slice_router)
+        else:
+            slot_miss_h = False
+            slots_h = None
         ints = lambda a: a.astype(np.int64).tolist()  # noqa: E731
         inds_h, sc_h, ex = ints(hs[0].reshape(T, k)), hs[1].reshape(T, k).tolist(), hs[2:]
+        if slot_path and os.environ.get("PT_SLOT_PATH_CHECK", "0") == "1":
+            expected = eng.table[i][inds_h[0]]
+            if not np.array_equal(slots_h.reshape(-1), expected):
+                raise RuntimeError(f"slot table readback mismatch at layer {i}: {slots_h} != {expected}")
+        slot_accept = slot_path and not slot_miss_h and all(v > 0 for v in sc_h[0])
         sub_h = (ints(ex[0])[k:], ex[1].tolist()[k:]) if use_sub else None
         if tr:  # the router probabilities sit just before the guess-log parts
             pi = len(ex) - 2 * len(logb) - 1 - ps
@@ -1172,6 +1269,8 @@ class StreamMoE(nn.Module):
                 eng._glog.setdefault(i + d, {})[d] = ([gi_[j] for j in o], [gw_[j] for j in o])
         if P_ is not None:
             tp_ = _lap(P_, "trace_glog", tp_)
+        if i == 0 and eng.decoding and T == 1 and getattr(eng, "_token_guess_trial", None) is not None:
+            eng._token_guess_trial.observe(inds_h[0], sc_h[0])
         if eng.route_record is not None and eng.decoding:  # F1: the ids a replay will use
             eng.route_record.append([list(r) for r in inds_h])
         for r_ in range(T):
@@ -1205,13 +1304,30 @@ class StreamMoE(nn.Module):
             tp_ = _lap(P_, "need_planes", tp_)
         eng._protect = need  # C9: a read for this layer never evicts the layer's own experts
         eng.settle(need)
+        # On the smallest plan, up to a whole layer of reads can overlap the
+        # slots they will replace. Release exactly those LFU victims after
+        # accepting the first read. Paired prefill already does this.
+        plan = getattr(eng, "_pair_plan", None) if T > 1 else None
+        reserve = T > 1 and not eng.inflight and getattr(
+            eng, "_reserve_layer_trial", plan is not None or _small_prefill(eng, T))
         if P_ is not None:
             tp_ = _lap(P_, "settle", tp_)
         for kk in need:  # every read starts now
             if kk not in eng.cache:
                 eng.submit(kk, low=hot is not None and kk not in hot)
+                if reserve:
+                    eng.stats["reserved_victims"] += demand.reserve_layer(eng, need)
+                    reserve = False
         if P_ is not None:
             tp_ = _lap(P_, "submit", tp_)
+        early_out = None
+        early = (T == 1 and eng.decoding and getattr(eng, "_shared_after_demand_trial", False)
+                and self.shared_expert is not None and not BATCH)
+        after_cancel = early and getattr(eng, "_after_cancel_trial", False)
+        if early and not after_cancel:
+            early_out = mx.sigmoid(self.shared_expert_gate(xf)) * self.shared_expert(xf)
+            mx.async_eval(early_out)
+            eng.stats["shared_after_demand_calls"] += 1
         # this layer's routing is known: its guessed experts that were not picked and whose read has not started
         # (still queued behind other prefetches) are not read at all
         for kk in [q for q in eng.inflight if q[0] == i and q in eng.prefetched and q not in need]:
@@ -1231,6 +1347,10 @@ class StreamMoE(nn.Module):
             eng.prefetched.discard(kk)
             eng.low.discard(kk)
             eng.stats["prefetch_cancelled"] += 1
+        if after_cancel:
+            early_out = mx.sigmoid(self.shared_expert_gate(xf)) * self.shared_expert(xf)
+            mx.async_eval(early_out)
+            eng.stats["after_cancel_calls"] += 1
         if P_ is not None:
             tp_ = _lap(P_, "cancel", tp_)
         if eng.probation:  # this layer's guesses that were read (or are being read) and not picked: on probation
@@ -1258,16 +1378,45 @@ class StreamMoE(nn.Module):
         if P_ is not None:
             tp_ = _lap(P_, "guess_submit", tp_)
         eng.stats["uses"] += len(need)
-        out = None
-        if self.shared_expert is not None:
+        out = early_out
+        if out is None and self.shared_expert is not None:
             out = mx.sigmoid(self.shared_expert_gate(xf)) * self.shared_expert(xf)
         if T == 1 and not BATCH:
             # Sum in the router's order whatever arrives first: which experts are cached depends on read timing, and
             # bf16 addition is not associative (exact PPL moved 0.4 % between identical runs, E68).
             w = {e: v for e, v in zip(inds_h[0], sc_h[0]) if v > 0}
             order = [(i, e) for e in inds_h[0] if e in w]
+            if slot_path and slot_miss_h:
+                eng.stats["slot_miss"] += 1
+                if all(kk in eng.cache for kk in order):  # arrived after the pack: correct fallback, no speed gain
+                    eng.stats["slot_false_miss"] += 1
+            if slot_accept:
+                for kk in order:
+                    eng.get(kk, need, True)  # same cache/LFU/ownership bookkeeping; planes are off here
+                out = _slot_experts(eng, self, xf, sc, sl, out)
+                eng.stats["slot_accept"] += 1
+                if P_ is not None:
+                    tp_ = _lap(P_, "experts_graph", tp_)
+                mx.async_eval(out)  # same tail and buffer fence as the existing T=1 path
+                eng._last_out = out
+                if P_ is not None:
+                    tp_ = _lap(P_, "tail_async_eval", tp_)
+                eng.stats["host_s"] += time.perf_counter() - t2
+                return out.reshape(shp)
             ys = {}
             ready = [kk for kk in order if kk in eng.cache]
+            if (getattr(eng, "group_experts", False) and eng.decoding and eng.zc and 1 < len(order) <= 8
+                    and tau is None and not (eng.spec_out or pg or slot_path or eng.overlap_graph or tr)):
+                from lowen.exact_moe import decode_groups
+                out = decode_groups(eng, order, ready, need, exact, w, xf, out)
+                if P_ is not None:
+                    tp_ = _lap(P_, "experts_graph", tp_)
+                eng._last_out = out
+                mx.async_eval(out)
+                if P_ is not None:
+                    _lap(P_, "tail_async_eval", tp_)
+                eng.stats["host_s"] += time.perf_counter() - t2
+                return out.reshape(shp)
             if eng.spec_out and eng.decoding:  # C11 counts, taken before this layer's reads change the cache
                 sl = eng.spec_layer.setdefault(i, [0, 0, 0, 0])
                 nres = len(order) - len(ready)
@@ -1352,6 +1501,8 @@ class StreamMoE(nn.Module):
                         by.setdefault(e, ([], []))
                         by[e][0].append(r_)
                         by[e][1].append(v)
+            if plan is not None:
+                plan.record(i, by, inds_h)
             ri = {e: mx.array(rows) for e, (rows, _) in by.items()}
             if eng.memprof is not None:
                 eng.memprof("experts", i, routed=len(by), missing=sum((i, e) not in eng.cache for e in by),
@@ -1364,11 +1515,27 @@ class StreamMoE(nn.Module):
                 else:
                     value = expert(xf[ri[e]], eng.gs, eng.I)
                 return value * mx.array(by[e][1], dtype=xf.dtype)[:, None]
-            ys = {e: rows_out(e) for e in by if (i, e) in eng.cache}
+            early_limit = getattr(eng, "_prompt_early_trial", None)
+            if early_limit is None:
+                ys = {e: rows_out(e) for e in by if (i, e) in eng.cache}
+            else:
+                resident = [e for e in by if (i, e) in eng.cache]
+                if len(resident) == len(by):
+                    early_limit = len(resident)
+                eng.stats["prompt_deferred"] += max(0, len(resident) - early_limit)
+                ys = {e: rows_out(e) for e in resident[:early_limit]}
             if ys and len(ys) < len(by):
                 mx.async_eval(*ys.values())  # the GPU computes the resident experts while the reads finish
-            for e in by:  # added in the same order whatever was resident (bf16 addition is not associative)
-                acc = acc.at[ri[e]].add(ys[e] if e in ys else rows_out(e))
+            width = getattr(eng, "ordered_width", 0)
+            if width and xf.dtype == mx.bfloat16 and T >= 16 and len(by) >= width and tau is None:
+                from lowen.exact_moe import ordered_sum
+                acc = ordered_sum(acc, by, lambda e: ys[e] if e in ys else rows_out(e), width)
+                eng.stats["ordered_layers"] += 1
+                eng.stats["ordered_windows"] += (len(by) + width - 1) // width
+                eng.stats["ordered_experts"] += len(by)
+            else:
+                for e in by:  # added in the same order whatever was resident (bf16 addition is not associative)
+                    acc = acc.at[ri[e]].add(ys[e] if e in ys else rows_out(e))
             out = acc if out is None else out + acc
         if P_ is not None:
             tp_ = _lap(P_, "experts_graph", tp_)
@@ -1406,7 +1573,7 @@ class StreamMoE(nn.Module):
                     continue
             eng.stale.discard(kk)  # guessed again: not on probation until its layer has routed
             if (tau is None or v >= tau) and (eng.prefetch_tau is None or v >= eng.prefetch_tau) and not eng.present(kk):  # do not prefetch what would be skipped
-                if history is not None and d == 1 and history.defer(kk):
+                if history is not None and d == 1 and history.defer(kk, v):
                     continue
                 eng.stats["prefetch"] += 1
                 if cls is not None:

@@ -84,6 +84,70 @@ class PrefixCheckpoint(unittest.TestCase):
     a = [1] * 150
     b = [1] * 140 + [2] * 12
 
+    def paired(self):
+        from types import SimpleNamespace
+        s = session(False)
+        s.chunk = 4096
+        s.eng.e = SimpleNamespace(live_memory=None)
+        s.eng.pair_checkpoint = True
+        s.eng.can_pair = lambda: s.eng.e.live_memory is None
+        s.eng.pairs = 0
+
+        def prefill_pair(ids, cut):
+            s.eng.pairs += 1
+            s.eng.prefill(ids[:cut])
+            snap = s.eng.snapshot()
+            return s.eng.prefill(ids[cut:]), snap, len(ids)-cut
+
+        s.eng.prefill_pair = prefill_pair
+        s.eng.finish_pair = lambda planned, n: self.assertIn(n, (0, planned))
+        return s
+
+    def test_paired_progress_and_cancellation(self):
+        ids = [12]*75 + [250, 1, 2, 3, 4]
+        ref = self.paired()
+        ref.eng.pair_checkpoint = False
+        expected = run(ref, ids)
+        for how in ("normal", "cancel", "close"):
+            s = self.paired()
+            flags = iter([False, True])
+            it = s.stream(ids, max_tokens=3, sampling=g.Sampling(0),
+                          cancel=(lambda: next(flags)) if how == "cancel" else (lambda: False))
+            self.assertEqual(next(it), ("prefill", (75, 80)))
+            if how == "normal":
+                self.assertEqual(next(it), ("prefill", (80, 80)))
+                self.assertEqual(list(it)[-1][1].ids, expected.ids)
+            else:
+                if how == "close":
+                    it.close()
+                else:
+                    self.assertEqual(next(it)[1].finish_reason, "cancelled")
+                self.assertEqual(s.eng.cache, [tuple(ids[:75])])
+                self.assertEqual(s.fed, ids[:75])
+            again = run(s, ids)
+            self.assertEqual((again.ids, again.reused_tokens), (expected.ids, 75))
+            self.assertEqual(s.eng.pairs, 1)
+
+    def test_paired_fallback_and_recovery(self):
+        ids = [12]*75 + [250, 1, 2, 3, 4]
+        for prompt in (ids[:-4], [1]*512 + ids[-5:], ids[-25:], ids + [2]*11, [1]*14_000 + ids[-5:]):
+            s = self.paired()
+            run(s, prompt)
+            self.assertEqual(s.eng.pairs, 0)
+        s = self.paired()
+        s.eng.e.live_memory = object()
+        run(s, ids)
+        self.assertEqual(s.eng.pairs, 0)
+        s = self.paired()
+        it = s.stream(ids, max_tokens=1)
+        next(it)
+        s.eng.fail = True
+        with self.assertRaises(OSError):
+            it.close()
+        self.assertTrue(s.dirty)
+        s.eng.fail = False
+        self.assertEqual(run(s, ids).reused_tokens, 0)
+
     def test_exact_restore_and_no_new_split(self):
         off, on = session(False), session()
         self.assertEqual(run(off, self.a).ids, run(on, self.a).ids)

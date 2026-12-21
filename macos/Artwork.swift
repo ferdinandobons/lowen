@@ -66,6 +66,14 @@ if CommandLine.arguments.contains("--brand") {
     exit(0)
 }
 
+// Use the full brand mark. The Dock icon's outer margin would shrink it in the menu bar.
+for scale in [1,2] {
+    try bitmap(scale == 1 ? "LowenMenu.png" : "LowenMenu@2x.png",18,18,scale) {
+        mark.draw(in:NSRect(x:0,y:0,width:18,height:18))
+    }
+}
+if CommandLine.arguments.contains("--menu-bar") { exit(0) }
+
 func background(preview: Bool) {
     let rect = NSRect(x:0,y:0,width:660,height:386)
     NSGradient(colors:[color(0x191919), color(0x252525), color(0x202020)])!.draw(in:rect, angle:90)

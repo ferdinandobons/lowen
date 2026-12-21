@@ -98,6 +98,14 @@ class Bugs(unittest.TestCase):
             packed = g.store_identity(m, {})
             os.environ["PT_PACKED_PREFILL"] = "0"
             self.assertEqual(packed, g.store_identity(m, {}, packed_prefill=True))
+            os.environ["PT_MOE_ORDERED"] = "16"
+            ordered = g.store_identity(m, {})
+            self.assertNotEqual(original, ordered)
+            self.assertNotEqual(ordered, g.store_identity(m, {}, ordered_width=8))
+            self.assertEqual(original, g.store_identity(m, {}, ordered_width=0))
+            os.environ["PT_MOE_ORDERED"] = "0"
+            self.assertEqual(original, g.store_identity(m, {}))
+            self.assertEqual(ordered, g.store_identity(m, {}, ordered_width=16))
 
     def test_b6_prompt_store_key_and_cache_layout(self):
         """The saved-prompt key changes with the weight files and the math switches; a saved cache whose nested

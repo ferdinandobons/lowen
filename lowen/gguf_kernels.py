@@ -253,7 +253,7 @@ def expert_matvec(kind, w, x, rows):
     return _packed_matvec(kind, w, x, rows)
 
 
-def _packed_matvec(kind, w, x, rows, *, count=True):
+def _packed_matvec(kind, w, x, rows, *, count=True, signs=None):
     n, nb = x.shape[0], x.shape[-1] // QK_K
     assert w.size == rows * nb * BLOCK_BYTES[kind], (w.size, rows, nb)
 
@@ -262,21 +262,27 @@ def _packed_matvec(kind, w, x, rows, *, count=True):
     global PACKED_CALLS
     if _selftest_state is None:
         selftest()
-    if kind not in _packed_kernels:
-        source = packed_source(kind, BLOCK_BYTES[kind]).replace("RR", "2").replace("VV", "4")
+    key = kind if signs is None else (kind, signs)
+    if key not in _packed_kernels:
+        if signs is not None:
+            grid = np.asarray(_grid(kind))
+            if grid.min() == 0 or grid.max() > 127:
+                raise ValueError(f"{kind}: packed sign application requires positive int8 magnitudes")
+        source = packed_source(kind, BLOCK_BYTES[kind], signs=signs).replace("RR", "2").replace("VV", "4")
         # Only the last tile can be partial. Reuse four scalar inputs regardless
         # of how many distinct routing counts occur in a long prompt.
         if source.count("uint nvec = n_vec[0];") != 1:
             raise RuntimeError("Packed kernel vector count declaration changed")
         source = source.replace("uint nvec = n_vec[0];",
                                 "uint nvec = (threadgroups_per_grid.y - 1) * 4 + n_vec[0];")
-        _packed_kernels[kind] = mx.fast.metal_kernel(
-            name=f"prefill_r2v4_{kind.lower()}",
+        suffix = "" if signs is None else "_" + signs
+        _packed_kernels[key] = mx.fast.metal_kernel(
+            name=f"prefill_r2v4_{kind.lower()}{suffix}",
             input_names=["w", "x", "grid", "ksigns", "n_blocks", "n_vec", "n_rows"],
             output_names=["y"], source=source, header=_HEADER)
     if count:
         PACKED_CALLS += 1
-    y = _packed_kernels[kind](
+    y = _packed_kernels[key](
         inputs=[w, x.astype(mx.float32).reshape(-1), _grid(kind), _signs(), _nb(nb),
                 _nb((n - 1) % 4 + 1), _nb(rows)],
         grid=(((rows + 1) // 2) * 32, (n + 3) // 4, 1), threadgroup=(32, 1, 1),
@@ -294,6 +300,46 @@ def matvec(kind, w, x, rows):
                       grid=(rows * 32, n, 1), threadgroup=(32, 1, 1), output_shapes=[(n * rows,)],
                       output_dtypes=[mx.float32])[0]
     return y if x.ndim == 1 else y.reshape(n, rows)
+
+
+_group_kernels = {}
+
+
+def matvec_group(kind, buffers, x, rows):
+    """Single-token projections with a separate, contiguous GGUF view for each expert.
+
+    All lanes of a threadgroup access the same buffer. Use fixed bindings for
+    up to eight experts so that cache misses don't trigger compilation by count.
+    No storage is allocated for padding. Only launched groups read weights.
+    """
+    count = len(buffers)
+    if not 1 <= count <= 8 or x.ndim != 2 or x.shape[0] not in (1, count):
+        raise ValueError("Expected 1..8 weight buffers and shared or per-expert input")
+    nb, rest = divmod(x.shape[1], QK_K)
+    size = nb * rows * BLOCK_BYTES[kind]
+    if (not size or rest or rows <= 0 or any(w.dtype != mx.uint8 or w.shape != (size,) for w in buffers)):
+        raise ValueError("Invalid grouped GGUF projection shape or type")
+    if count == 1:
+        return matvec(kind, buffers[0], x, rows)
+    if _selftest_state is None:
+        selftest()
+    if kind not in _group_kernels:
+        names = [f"buf{i}" for i in range(8)]
+        select = "const device uint8_t* w = buf0;\n    switch (vec) {\n"
+        select += "".join(f"        case {i}: w = buf{i}; break;\n" for i in range(1, 8))
+        select += "    }\n    "
+        row_ptr, x_ptr = "const device uint8_t* rowp", "x + (ulong)vec * nb"
+        if _SKELETON.count(row_ptr) != 1 or _SKELETON.count(x_ptr) != 1:
+            raise RuntimeError("Unexpected grouped matvec input layout")
+        src = _SKELETON.replace(row_ptr, select + row_ptr)
+        src = src.replace(x_ptr, "x + (x_shape[0] == 1 ? 0ul : (ulong)vec) * nb")
+        src = src.replace("BB", str(BLOCK_BYTES[kind])).replace("BODY", _BODY[kind])
+        _group_kernels[kind] = mx.fast.metal_kernel(
+            name=f"group_matvec_{kind.lower()}", input_names=names + ["x", "grid", "ksigns", "n_blocks"],
+            output_names=["y"], source=src, header=_HEADER)
+    args = [*buffers, *([buffers[0]] * (8 - count)), x.astype(mx.float32), _grid(kind), _signs(), _nb(nb)]
+    return _group_kernels[kind](inputs=args, grid=(rows * 32, count, 1), threadgroup=(32, 1, 1),
+                                output_shapes=[(count, rows)], output_dtypes=[mx.float32])[0]
 
 
 # C8a: the same matvec on experts stacked in one buffer (slot j = one expert as read: gate | up | down, S bytes each),

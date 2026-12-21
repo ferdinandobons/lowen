@@ -1,7 +1,7 @@
 """Check the prompt-only cache cap before and after the model call."""
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 try:
     import mlx.core as mx
@@ -41,6 +41,33 @@ class PromptBudget(unittest.TestCase):
         self.eng.prompt_budget = None
         MacEngine.forward(self.eng, [1] * 512, None, False)
         self.assertEqual(self.seen, [1.5e9])
+
+    def test_minimum_tier_bounds_prompt_scratch_only(self):
+        import os
+        from lowen.fast_mlx import _small_prefill
+        e = self.eng
+        e.__dict__.update(_exact_dense=True, exact_slots=True, zc=True, slab=None, slot_pool=False,
+                          probation=False, prefill_tau=None, packed_prefill=0, ordered_width=0,
+                          prompt_budget=None, budget=500_000_000, decoding=False)
+        self.assertTrue(_small_prefill(e, 105))
+        self.assertFalse(_small_prefill(e, 1))
+        for key, value in (("_exact_dense", False), ("exact_slots", False), ("zc", False), ("slab", []),
+                           ("probation", True), ("slot_pool", True), ("prefill_tau", .05), ("decoding", True),
+                           ("packed_prefill", 1), ("ordered_width", 16), ("budget", 500_000_001),
+                           ("prompt_budget", 250_000_000)):
+            with self.subTest(key=key), patch.object(e, key, value):
+                self.assertFalse(_small_prefill(e, 105))
+        with patch.dict(os.environ), patch.object(mx, "set_cache_limit", wraps=mx.set_cache_limit) as limit:
+            os.environ.pop("PT_ALLOC_GB", None)
+            MacEngine.forward(e, [1] * 105, None, False)
+            self.assertEqual(limit.call_args_list[0].args, (8 * 2**20,))
+            self.assertEqual(e.budget, 500_000_000)
+            limit.reset_mock()
+            MacEngine.forward(e, [1, 2], None, True)
+            os.environ["PT_ALLOC_GB"] = "0.05"
+            MacEngine.forward(e, [1] * 105, None, False)
+            limit.assert_not_called()
+        self.assertEqual(self.seen, [500_000_000]*3)
 
     def test_trim_before_model_only_for_long_prompts(self):
         self.eng.prompt_trim = True

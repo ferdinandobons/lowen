@@ -63,7 +63,7 @@ class TestCommunity(unittest.TestCase):
 
     def test_artifact_contains_no_raw_issue_data(self):
         rows = [issue() | {"title": "[Benchmark] secret", "user": "secret"}, issue(path="/secret")]
-        result = subprocess.run([sys.executable, "-I", str(SCRIPT)], text=True, capture_output=True,
+        result = subprocess.run([sys.executable, "-IB", str(SCRIPT)], text=True, capture_output=True,
                                 input="".join(json.dumps(row) + "\n" for row in rows), check=True)
         self.assertNotIn("secret", result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), aggregate(rows))

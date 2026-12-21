@@ -726,6 +726,9 @@ class MLXEngine:
         self.system_block = bool(os.environ.get("PT_SYSTEM_BLOCK") == "1" and gsq
                                  and not (skip_tau or sub_ranks or prefill_tau)
                                  and self.e.model_type == "qwen4_moe")
+        self.pair_checkpoint = bool(os.environ.get("PT_MOE_PAIR") == "1" and gsq
+                                    and not (skip_tau or sub_ranks or prefill_tau)
+                                    and self.e.model_type == "qwen4_moe")
         try:
             from lowen.long_prompt import eligible
             self.auto_long = not (skip_tau or sub_ranks or prefill_tau) and eligible(self.e, gsq)
@@ -747,6 +750,50 @@ class MLXEngine:
             import mlx.core as mx
             mx.clear_cache()
         return self.e.forward(list(ids), self.cache, decoding=False)
+
+    def can_pair(self):
+        """Only fresh, exact, fixed-budget sessions with ordinary eviction."""
+        eng = self.e
+        return (eng.zc and eng.exact_slots and eng.slab is None and eng.live_memory is None
+                and not (eng.lfu.t or eng.lfu.score or eng.inflight or eng.dying or eng.low or eng.prefetched
+                         or eng.stale or eng.slot_pool or eng.planes or eng.ordered_width or eng.spec_out
+                         or eng._last_out is not None or eng._spec_pend or getattr(eng, "_pair_plan", None))
+                and eng.budget >= (max(eng.src.sizes) + 16384) * eng.E)
+
+    def prefill_pair(self, ids, cut):
+        """One short, cold prompt only. Account for the original two pass boundaries."""
+        import mlx.core as mx
+        from lowen.core.paired_cache import PromptResidency
+        if not self.can_pair() or not (CKPT_MIN <= cut < 512 and 2 <= len(ids) - cut < 16):
+            raise ValueError("Ineligible checkpoint pair")
+        eng = self.e
+        if PT_CLEAR_CHUNK:
+            mx.clear_cache()
+        eng.decoding, eng.phase = False, "prefill"
+        charges = [eng._slot_bytes((i, 0)) for i in range(eng.L)]
+        plan = PromptResidency(eng.cache, charges, eng.budget, 1.0 / eng.lfu.g, uses=eng.uses)
+        eng._pair_plan = plan
+        try:
+            h, snap = eng.model.model.checkpoint_pair(mx.array([ids[:cut]]), mx.array([ids[cut:]]),
+                                                     self.cache, eng.lfu)
+        finally:
+            eng._pair_plan = None
+        if self._pos() != len(ids):
+            raise RuntimeError("Paired prefill ended at the wrong position")
+        eng._call_tokens = cut
+        eng.end_token()
+        eng.stats["checkpoint_pairs"] += 1
+        return eng.model.lm_head(h[:, -1:])[0, -1], snap, plan
+
+    def finish_pair(self, plan, suffix_tokens):
+        """Repair just one target, after the caller accepts or cancels the suffix."""
+        from lowen.core.paired_cache import restore_residency
+        eng = self.e
+        target = plan.finish(eng.lfu.score) if suffix_tokens else plan.prefix_only(eng)
+        reloads, cost = restore_residency(eng, target)
+        eng.stats["checkpoint_reloads"] += reloads
+        eng.stats["checkpoint_reload_bytes"] += cost
+        eng._call_tokens = suffix_tokens or 1
 
     def long_prefill(self, ids):
         if self._long_verified is None:
@@ -883,7 +930,7 @@ MATH_ENV = ("PT_FP32_STREAM", "PT_FUSE_GU", "PT_ATTN_SCORE_MB", "PT_IDX_ROWS", "
             "LOWEN_MLX_BATCH", "LOWEN_COMPILE")
 
 
-def store_identity(m, settings, *, packed_prefill=None):
+def store_identity(m, settings, *, packed_prefill=None, ordered_width=None):
     """B6: what a saved prompt state depends on beyond the model's name and the engine settings: the weight files
     (path, size, modification time: replaced weights at the same path never match), the KV cache format and the math
     switches. The chat template and think level need nothing here: they change the token ids, which are in the key."""
@@ -905,6 +952,11 @@ def store_identity(m, settings, *, packed_prefill=None):
         packed_prefill = int(mode) if mode in ("1", "2") else 0
     if packed_prefill:
         switches.append(["PT_PACKED_PREFILL", str(int(packed_prefill))])
+    if ordered_width is None:
+        width = os.environ.get("PT_MOE_ORDERED")
+        ordered_width = int(width) if width in ("8", "16") else 0
+    if ordered_width:
+        switches.append(["PT_MOE_ORDERED", str(ordered_width)])
     return [ident, [MLX_KV_BITS, MLX_KV_GROUP], switches]
 
 
@@ -973,7 +1025,8 @@ def _make_session(m, settings, eng, tok, kind, max_ctx):
     state_settings = sorted((k, str(v)) for k, v in settings.items()
                             if k != "prefetch_history" and not any(w in k for w in ("gb", "ctx", "profile", "thread")))
     tag = json.dumps([m["id"], kind, state_settings]
-                     + store_identity(m, settings, packed_prefill=eng.e.packed_prefill if kind == "mlx" else False))
+                     + store_identity(m, settings, packed_prefill=eng.e.packed_prefill if kind == "mlx" else False,
+                                      ordered_width=getattr(eng.e, "ordered_width", 0) if kind == "mlx" else 0))
     home = Path(os.environ.get("LOWEN_HOME") or Path.home() / ".lowen")
     prompt_dir = home / "prompts" / Path(m["path"]).name
     if getattr(eng, "system_block", False):
@@ -1406,11 +1459,13 @@ class Session:
         # a long first message (an agent's instructions and tools) is loaded from disk when saved by an earlier
         # session, else saved when reached
         saveb = None
+        aligned_system = False
         b = promptstore.boundary(ids, self.turn_id) if self.store else None
         if (b is None and not n and self.store and self.system_markers
                 and self.chunk == self.eng.prefill_chunk):
             # Only save states built from scratch with the same whole-block splits.
             b = promptstore.system_block(ids, self.turn_id, *self.system_markers, self.chunk)
+            aligned_system = b is not None
         if b is not None and n < b:
             got = self._call(self.store.load, self.eng, ids[:b])
             if got:
@@ -1428,17 +1483,45 @@ class Session:
         cut = self._prompt_cut(ids)
         cut = cut if snaps and cut >= CKPT_MIN and cut > n and not any(c["pos"] == cut for c in self.ckpts) else None
         anchor = None
-        if (self.prefix_checkpoint and not n and cut and
+        if (self.prefix_checkpoint and (not n or aligned_system) and cut and
                 not any("chunk" in c for p in self.parked for c in p["ckpts"])):
-            # Do not introduce any new prefill split or checkpoint an extension of a partial
-            # chunk (including a disk restore, a conversation turn or a forced closing tag).
-            # A disk boundary at a complete block does not change prefill splits.
-            stop = min(cut - 1, saveb) if saveb else cut - 1
+            # Only the isolated system-block store guarantees a fresh run of whole
+            # chunks. Its disk copy covers the instructions, RAM can cover the document.
+            # A normal disk boundary may split a chunk, so stop before that split.
+            stop = min(cut - 1, saveb) if saveb and not aligned_system else cut - 1
             anchor = (stop // self.chunk) * self.chunk
         prefill = self.eng.prefill
         if (not n and b is None and not self.parked and self.chunk == 4096 and self.max_ctx == 16384
                 and len(ids) >= 14000 and getattr(self.eng, "auto_long", False)):
             prefill = self.eng.long_prefill
+        if (getattr(self.eng, "pair_checkpoint", False) and not n and cut and b is None
+                and not (anchor or self.ckpts or self.parked) and cut < 512 and len(ids) <= self.chunk
+                and 2 <= len(ids) - cut < 16 and self.eng.can_pair()):
+            if cancel():
+                res.finish_reason = "cancelled"
+                yield "done", res
+                return
+            h, snap, plan = self._call(self.eng.prefill_pair, ids, cut)
+            self.ckpts.append(dict(pos=cut, ids=tuple(ids[:cut]), snap=snap))
+            self.fed = list(ids[:cut])
+            # The suffix has already been computed. On cancellation or close
+            # at the first event leave the cache exactly at the reported cut.
+            committed = False
+            try:
+                yield "prefill", (cut, len(ids))
+                committed = not cancel()
+            finally:
+                if not committed:
+                    self._call(self.eng.restore, snap)
+                self._call(self.eng.finish_pair, plan, len(ids)-cut if committed else 0)
+            del plan
+            if not committed:
+                res.finish_reason = "cancelled"
+                yield "done", res
+                return
+            self.fed.extend(ids[cut:])
+            n = len(ids)
+            yield "prefill", (n, n)
         while n < len(ids):
             if cancel():
                 res.finish_reason = "cancelled"

@@ -31,6 +31,7 @@ swiftc -parse-as-library -target arm64-apple-macosx14.0 -Osize -module-cache-pat
 swiftc -module-cache-path "$PWD/.build/SwiftCache" Artwork.swift -o "$work/artwork"
 "$work/artwork" "$work"
 iconutil -c icns "$work/AppIcon.iconset" -o "$contents/Resources/AppIcon.icns"
+cp "$work/LowenMenu.png" "$work/LowenMenu@2x.png" "$contents/Resources/"
 cp "$work/Source.sha256" "$contents/Resources/"
 "$python" -IB check_sources.py "$contents"
 "$python" -IB sign_app.py "$work/image/Lowen.app" "$identity"

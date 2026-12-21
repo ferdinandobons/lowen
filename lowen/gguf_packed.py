@@ -95,13 +95,26 @@ _UNPACK = {
                 uint g1 = ((const device uint*)grid)[2 * idx + 1];
     """,
 }
-_REDUCE = """
+_SCALAR_SIGNS = """
                 float w0[4], w1[4];
                 for (uint j = 0; j < 4; ++j) {
                     float v0 = float((g0 >> (8 * j)) & 255), v1 = float((g1 >> (8 * j)) & 255);
                     w0[j] = (sg >> j) & 1 ? -v0 : v0;
                     w1[j] = (sg >> (4 + j)) & 1 ? -v1 : v1;
                 }
+"""
+
+# Each grid byte is in [1, 127]. For a negative sign, 255 - g + 1 fits
+# in a byte. A single unsigned addition cannot carry into its neighbour.
+_WORD_SIGNS = """
+                uint m0 = MASK0;
+                uint m1 = MASK1;
+                float4 w0 = float4(as_type<char4>((g0 ^ m0) + (m0 & 0x01010101u)));
+                float4 w1 = float4(as_type<char4>((g1 ^ m1) + (m1 & 0x01010101u)));
+"""
+_MASKS = tuple(sum(255 << (8 * j) for j in range(4) if n & (1 << j)) for n in range(16))
+_MASK_EXPR = "((((NIBBLE) * 0x204081u) & 0x01010101u) * 255u)"
+_REDUCE = """
                 for (uint v = 0; v < VV; ++v) {
                     float sum = 0.0f;
                     PRODUCTS
@@ -116,7 +129,21 @@ _SERIAL = """
 """
 
 
-def packed_source(kind, block_bytes, bf16=False):
-    reduce = _REDUCE.replace("PRODUCTS", _SERIAL if kind.startswith("IQ2_") else _PAIR)
-    return (_PACKED.replace("BB", str(block_bytes)).replace("UNPACK", _UNPACK[kind])
+def packed_source(kind, block_bytes, bf16=False, signs=None):
+    prelude, apply = "", _SCALAR_SIGNS
+    if signs is not None:
+        if signs == "arithmetic":
+            mask = _MASK_EXPR
+        elif signs == "table":
+            prelude = "constexpr uint masks[16] = {" + ",".join(hex(m) + "u" for m in _MASKS) + "};"
+            mask = "masks[NIBBLE]"
+        elif signs == "shuffle":
+            prelude = "uint lane_mask = " + _MASK_EXPR.replace("NIBBLE", "thread_index_in_simdgroup & 15u") + ";"
+            mask = "simd_shuffle(lane_mask, ushort(NIBBLE))"
+        else:
+            raise ValueError(f"Unknown sign variant {signs!r}")
+        apply = (_WORD_SIGNS.replace("MASK0", mask.replace("NIBBLE", "sg & 15u"))
+                 .replace("MASK1", mask.replace("NIBBLE", "sg >> 4")))
+    reduce = apply + _REDUCE.replace("PRODUCTS", _SERIAL if kind.startswith("IQ2_") else _PAIR)
+    return prelude + (_PACKED.replace("BB", str(block_bytes)).replace("UNPACK", _UNPACK[kind])
             .replace("REDUCE", reduce).replace("LOAD_X", _PACKED_BF16 if bf16 else _PACKED_FP32))

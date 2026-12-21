@@ -31,6 +31,7 @@ check=True (C1): before any forward, every replaced tensor against the MLX check
 norms and the router equal after bf16 rounding, and the repacked / raw form against gguf-py's dequantization.
 -> report dict (per-tensor records, resident bytes).
 """
+import mmap
 import os
 import sys
 import re
@@ -40,7 +41,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 
-from lowen import gguf_index, gguf_kernels as gk
+from lowen import dense_io, gguf_index, gguf_kernels as gk
 from lowen.mlx_qwen4 import NGramHash  # one way: mlx_qwen4.load imports this module when it is called
 
 GS = 32
@@ -103,6 +104,8 @@ def pack(q, bits):
     """uint8 [rows, cols] values < 2**bits -> MLX's little-endian bit stream as uint32 [rows, cols bits / 32].
     The 8-bit result may share storage with q. Treat both as immutable."""
     rows, cols = q.shape
+    if bits == 5 and os.environ.get("PT_DENSE_START") == "1":
+        return dense_io.pack5(q)
     if bits == 8:
         # The byte stream is already packed. Slices may start at an unaligned address.
         return np.require(np.ascontiguousarray(q).view(np.uint32), requirements=["A"])
@@ -313,18 +316,15 @@ class _Src:
 
     def raw(self, name):
         off, n, kind, shape = self.t[name]
-        b = bytearray(n)
-        mv, p = memoryview(b), 0
-        while p < n:
-            k = os.preadv(self.fd, [mv[p:]], off + p)
-            if k <= 0:
-                raise IOError(f"{name}: short read at {off + p}")
-            p += k
+        # A private, anonymous buffer keeps preadv and the existing short-read
+        # checks. Its last view releases the pages, including on an exception.
+        # Large temporary bytearrays otherwise survive in the Mac allocator.
+        backing = (mmap.mmap(-1, n, flags=mmap.MAP_PRIVATE)
+                   if sys.platform == "darwin" and n >= 2**20 else bytearray(n))
+        a = np.frombuffer(backing, np.uint8)
+        dense_io.fill(self.fd, name, off, a)
         self.used.add(name)
         rows = int(np.prod(shape[1:])) if len(shape) > 1 else 1
-        a = np.frombuffer(b, np.uint8)
-        if not a.any():  # a hole of a sparse / partial download reads as zeros (and would load as zero weights)
-            raise IOError(f"{name}: {n} zero bytes at {off} (not downloaded?)")
         return a.reshape(rows, -1), kind, shape
 
     def dense(self, raw, kind):
@@ -340,6 +340,53 @@ class _Src:
         os.close(self.fd)
 
 
+def _pack4_compact(raw, width):
+    """Reorder Q4_K nibble pairs directly, without expanding an entire uint8 matrix."""
+    rows = len(raw)
+    blocks = raw.reshape(rows, width // 256, 144)
+    sc, m = _k_scale_min(blocks[..., 4:16])
+    # Each 32-byte group has weights 0..31 in its low nibbles and
+    # 32..63 in its high nibbles. MLX wants adjacent pairs in a byte.
+    pairs = blocks.reshape(-1, 144)[:, 16:].reshape(-1, 4, 16, 2)
+    packed = np.empty((len(pairs), 4, 2, 16), np.uint8)
+    for start in range(0, len(pairs), 2048):
+        tile = slice(start, start + 2048)
+        even, odd = pairs[tile, ..., 0], pairs[tile, ..., 1]
+        packed[tile, :, 0] = (even & 15) | (odd << 4)
+        packed[tile, :, 1] = (even >> 4) | (odd & 240)
+    return (packed.reshape(rows, width // 2).view(np.uint32),
+            _f16(blocks[..., :2]), _f16(blocks[..., 2:4]), sc, m)
+
+
+def _pack5_rows(raw, width):
+    q, _, *metadata = parts_of("Q5_K", raw, len(raw), width)
+    return (dense_io.pack5(q), *metadata)
+
+
+def _pack5_tiled(raw, width):
+    """Bound Q5_K unpacking scratch to 256 rows, preserving compact metadata."""
+    rows = len(raw)
+    if not rows or width <= 0 or width % 256 or raw.shape != (rows, width // 256 * 176) or raw.dtype != np.uint8:
+        raise ValueError("Invalid Q5_K block dimensions")
+    blocks = (rows, width // 256)
+    result = (np.empty((rows, width // 32 * 5), np.uint32),
+              np.empty(blocks, np.float16), np.empty(blocks, np.float16),
+              np.empty((*blocks, 8), np.uint8), np.empty((*blocks, 8), np.uint8))
+    for pos in range(0, rows, 256):
+        sl = slice(pos, pos + 256)
+        for target, values in zip(result, _pack5_rows(raw[sl], width), strict=True):
+            target[sl] = values
+    return result
+
+
+def _metal_q5(rows, cols):
+    """Keep tiny projections on the CPU. The first measured win was 64 × 2048."""
+    override = os.getenv("PT_Q5_METAL")
+    if override is not None:
+        return override == "1"
+    return rows * cols >= 64 * 2048 and mx.metal.is_available() and mx.default_device() == mx.gpu
+
+
 def _linear_from(src, raw, kind, rows_idx=None, compact=True):
     """A module computing x W^T for raw GGUF rows (optionally a subset / reordering of the rows)."""
     if rows_idx is not None:
@@ -350,6 +397,16 @@ def _linear_from(src, raw, kind, rows_idx=None, compact=True):
         if not compact:
             q, s, b, bits = affine_of(kind, raw, rows, cols)
             return QLinear(mx.array(pack(q, bits)), mx.array(s), mx.array(b), bits)
+        if kind == "Q4_K":
+            words, d, dmin, sc, m = _pack4_compact(raw, cols)
+            return QLinear(mx.array(words), mx.array(d), mx.array(dmin), 4, mx.array(sc), mx.array(m))
+        if kind == "Q5_K" and _metal_q5(rows, cols):
+            from lowen.gguf_q5 import compact as compact_q5
+            words, d, dmin, sc, m = compact_q5(raw)
+            return QLinear(words, d, dmin, 5, sc, m)
+        if kind == "Q5_K" and os.getenv("PT_DENSE_START") == "1" and os.getenv("PT_Q5_TILED") == "1":
+            words, d, dmin, sc, m = _pack5_tiled(raw, cols)
+            return QLinear(mx.array(words), mx.array(d), mx.array(dmin), 5, mx.array(sc), mx.array(m))
         q, bits, d, dmin, sc, m = parts_of(kind, raw, rows, cols)
         if sc is None:
             return QLinear(mx.array(pack(q, bits)), mx.array(d), None, bits)
@@ -357,6 +414,15 @@ def _linear_from(src, raw, kind, rows_idx=None, compact=True):
     if kind in ("Q6_K", "IQ4_XS"):
         cols = raw.shape[1] // gk.BLOCK_BYTES[kind] * gk.QK_K
         return RawLinear(kind, mx.array(np.ascontiguousarray(raw).reshape(-1)), rows, cols)
+    if kind == "BF16":
+        # These projections already have their final dtype. Reinterpret the
+        # stored bits only when finite. MLX canonicalizes NaNs differently
+        # on CPU and GPU, so keep the original cast for exceptional values.
+        words = np.require(np.ascontiguousarray(raw).view(np.uint16), requirements=["A"])
+        if not any(np.any((words[i:i+64] & 0x7f80) == 0x7f80) for i in range(0, rows, 64)):
+            lin = nn.Linear(words.shape[1], rows, bias=False)
+            lin.weight = mx.array(words).view(mx.bfloat16)
+            return lin
     w = src.dense(raw, kind)
     lin = nn.Linear(w.shape[1], rows, bias=False)
     lin.weight = mx.array(w).astype(mx.bfloat16)
@@ -385,25 +451,24 @@ def value_head_perm(n_v, n_k):
     return np.array([(m % r) * n_k + m // r for m in range(n_v)])
 
 
-def load_dense(model, gguf_path, check=False, log=print, big_check_rows=8192, compact=True, f32_norms=False):
-    """Replace every non-expert weight of `model` (mlx_qwen4.Model, before MacEngine wraps the MoE blocks) with the
-    GGUF's. compact: QLinear scales as stored (see QLinear); f32_norms: the folded norms stay F32 (see the module
-    docstring). -> report: records (check=True), resident bytes of the new tensors, the checks that failed.
-    Every parameter but the routed experts must be replaced: one left from the skeleton raises ValueError."""
-    # the skeleton's arrays by name (references, not ids: a freed array's id can be reused by its replacement).
-    # Unevaluated lazy arrays cost nothing to hold; in check mode the compared ones are evaluated (GBs in all), so
-    # each is dropped from here once checked (release), just before it is replaced.
-    before = {k: v for k, v in nn.utils.tree_flatten(model.parameters()) if ".switch_mlp." not in k}
-    names = {id(v): k for k, v in before.items()}
+def _output_head(src, check):
+    _, _, kind, shape = src.t["output.weight"]
+    # The 35B head alone is 398 MiB. Fill its final MLX buffer when the
+    # runtime can share it safely. Dense validation needs the original rows.
+    if (not check and kind == "Q6_K" and os.environ.get("PT_DENSE_START", "1") == "1"
+            and os.environ.get("LOWEN_MLX_ZEROCOPY", "1") != "0"):
+        from lowen.fast_mlx import zero_copy_works
+        if zero_copy_works():
+            return RawLinear(kind, dense_io.direct(src), shape[1], shape[0]), None, kind
+    raw, kind, _ = src.raw("output.weight")
+    return _linear_from(src, raw, kind), raw, kind
 
-    def release(old):
-        for v in [old] if isinstance(old, mx.array) else [v for _, v in nn.utils.tree_flatten(old.parameters())]:
-            before.pop(names.pop(id(v), None), None)
-    if not gguf_path:
-        raise ValueError("load_dense: no GGUF file given")
-    src = _Src(gguf_path)
-    a = model.args.text
-    recs, new_bytes = [], [0]
+
+def _map_blocks(src, a, numbered_layers, hcm, *, compact=True, f32_norms=False, check=False,
+                release=None, log=print, recs=None, new_bytes=None):
+    """Map numbered decoder blocks with the same transforms in loading and bounded parity checks."""
+    if new_bytes is None:
+        new_bytes = [0]
 
     def note(name, target, old, new_mod=None, new_arr=None, ref=None, kind=None, norm=False, exact=False):
         """Checks of one replacement: old = the MLX module / array it replaces; ref = gguf-py's dequantization of the
@@ -472,7 +537,7 @@ def load_dense(model, gguf_path, check=False, log=print, big_check_rows=8192, co
     qkv_rows = np.concatenate([np.arange(2 * key_dim), 2 * key_dim + v_rows])
     out_cols = (np.argsort(perm)[:, None] * dv + np.arange(dv)).ravel()  # x_gguf = x_mlx[out_cols]
 
-    for L, layer in enumerate(model.layers):
+    for L, layer in numbered_layers:
         p = f"blk.{L}."
         for side, hc in (("attn", layer.attn_hyper_connection), ("ffn", layer.mlp_hyper_connection)):
             lin(p + f"hc_{side}_up.weight", hc, "input_mix_weight_up")
@@ -545,14 +610,37 @@ def load_dense(model, gguf_path, check=False, log=print, big_check_rows=8192, co
             cw = vec(p + "ple_conv1d.weight")
             note(p + "ple_conv1d.weight", "ple.conv1d", pl.conv1d, new_arr=cw.reshape(pl.conv1d.weight.shape), kind="BF16")
             pl.conv1d.weight = mx.array(cw.reshape(pl.conv1d.weight.shape)).astype(pl.conv1d.weight.dtype)
-    top = model.model
-    hcm = top.hyper_connection_mixer
+    if hcm is None:
+        return
     lin("output_hc_up.weight", hcm, "input_mix_weight_up")
     lin("output_hc_down.weight", hcm, "input_mix_weight_down")
     norm("output_hc_norm.weight", hcm.hc_norm)
+
+
+def load_dense(model, gguf_path, check=False, log=print, big_check_rows=8192, compact=True, f32_norms=False):
+    """Replace every non-expert weight of `model` (mlx_qwen4.Model, before MacEngine wraps the MoE blocks) with the
+    GGUF's. compact: QLinear scales as stored (see QLinear); f32_norms: the folded norms stay F32 (see the module
+    docstring). -> report: records (check=True), resident bytes of the new tensors, the checks that failed.
+    Every parameter but the routed experts must be replaced: one left from the skeleton raises ValueError."""
+    # the skeleton's arrays by name (references, not ids: a freed array's id can be reused by its replacement).
+    # Unevaluated lazy arrays cost nothing to hold; in check mode the compared ones are evaluated (GBs in all), so
+    # each is dropped from here once checked (release), just before it is replaced.
+    before = {k: v for k, v in nn.utils.tree_flatten(model.parameters()) if ".switch_mlp." not in k}
+    names = {id(v): k for k, v in before.items()}
+
+    def release(old):
+        for v in [old] if isinstance(old, mx.array) else [v for _, v in nn.utils.tree_flatten(old.parameters())]:
+            before.pop(names.pop(id(v), None), None)
+    if not gguf_path:
+        raise ValueError("load_dense: no GGUF file given")
+    src = _Src(gguf_path)
+    a = model.args.text
+    recs, new_bytes = [], [0]
+    top = model.model
+    _map_blocks(src, a, enumerate(model.layers), top.hyper_connection_mixer, compact=compact,
+                f32_norms=f32_norms, check=check, release=release, log=log, recs=recs, new_bytes=new_bytes)
     # lm_head (Q6_K, 400 MB raw): checked on a slice of rows (the full dense check would need 2 GB)
-    raw, kind, shape = src.raw("output.weight")
-    head = _linear_from(src, raw, kind)
+    head, raw, kind = _output_head(src, check)
     if check:
         n = big_check_rows
         sl = _linear_from(src, raw[:n], kind)

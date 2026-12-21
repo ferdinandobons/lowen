@@ -98,6 +98,47 @@ class TinyQwen4(unittest.TestCase):
         inc = mx.concatenate(parts, axis=1)
         self.assertLess(mx.abs(one - inc).max().item(), 2e-3)
 
+    def test_paired_checkpoint_and_restored_suffix_match_separate_calls(self):
+        from lowen.core.lfu import LfuScores
+        from lowen.generate import MLXEngine
+        from mlx_lm.models.cache import QuantizedKVCache
+
+        def exact(a, b):
+            self.assertEqual((a.dtype, a.shape), (b.dtype, b.shape))
+            np.testing.assert_array_equal(np.array(a.view(mx.uint8)), np.array(b.view(mx.uint8)))
+
+        for cut, tail in ((64, 5), (79, 2), (123, 16)):
+            ids = mx.array([[(t * 13 + 4) % 128 for t in range(cut + tail)]])
+            left, right = ids[:, :cut], ids[:, cut:]
+            standard, trial = MLXEngine.__new__(MLXEngine), MLXEngine.__new__(MLXEngine)
+            for ea in (standard, trial):
+                ea.cache = self.model.make_cache()
+                ea.cache[-1].caches = (QuantizedKVCache(group_size=64, bits=8), ea.cache[-1].caches[1])
+            ref = self.model(left, cache=standard.cache)
+            mx.eval(ref)
+            snapshot = standard.snapshot()
+            wanted = self.model(right, cache=standard.cache)
+            mx.eval(wanted)
+            lfu = LfuScores()
+            lfu.t = 9
+            h, snap = self.model.model.checkpoint_pair(left, right, trial.cache, lfu)
+            exact(wanted, self.model.lm_head(h))
+            self.assertEqual((lfu.t, snap["pos"]), (9, cut))
+            for a, b in zip(snapshot["st"], snap["st"], strict=True):
+                if a is None:
+                    self.assertIsNone(b)
+                else:
+                    for x, y in zip(a, b, strict=True):
+                        exact(x, y)
+            extra = mx.array([[43]])
+            exact(self.model(extra, cache=standard.cache), self.model(extra, cache=trial.cache))
+            with self.assertRaises(ValueError):
+                self.model.model.checkpoint_pair(left, right, trial.cache, lfu)
+            standard.restore(snapshot)
+            trial.restore(snap)
+            alternative = mx.array([[31, 5, 28]])
+            exact(self.model(alternative, cache=standard.cache), self.model(alternative, cache=trial.cache))
+
     def test_qsa_indexer_selects(self):  # A2: a budget of 8 tokens (2 blocks of 4) on 24 tokens of context
         from mlx_lm.models.cache import QuantizedKVCache
         idx = self.model.layers[3].self_attn.indexer
