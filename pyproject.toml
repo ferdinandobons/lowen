@@ -35,6 +35,7 @@ mlx = [
     "psutil>=6; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "gguf>=0.10; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "huggingface_hub>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pillow>=13; sys_platform == 'darwin' and platform_machine == 'arm64'",  # lowen/vision.py
 ]
 
 [project.scripts]

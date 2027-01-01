@@ -712,6 +712,9 @@ class MLXEngine:
     """lowen.fast_mlx.MacEngine (Apple Silicon) behind the methods Session uses: same expert file, cache policy,
     skip rule and substitutes as the PC engine (lowen/core)."""
     prefill_chunk = 4096  # A1: Session feeds the prompt in calls this long; StreamMoE takes T > 1 layer by layer (E84)
+    image_token_id = None  # of a model that reads images
+    image = None  # the vision_prompt.ImagePrompt of the request being answered, given to the engine at every call
+    image_reuse = os.environ.get("LOWEN_IMAGE_REUSE", "1") != "0"  # lowen/vision_memory.py; off: every image is read again
 
     def __init__(self, path, cache_gb, skip_tau=None, sub_ranks=0, prefill_tau=None, profile=None, gsq=None, tokenizer=None, prefetch_history=None, **_):
         from lowen.fast_mlx import MacEngine
@@ -720,6 +723,7 @@ class MLXEngine:
             kw = dict(prefetch_history=prefetch_history, gguf=gsq["gguf"], ngram_gguf=gsq["ngram_gguf"], dense_gguf=True, skeleton=True, exact_slots=True)
         self.e = MacEngine(path, cache_gb=cache_gb, skip_tau=skip_tau, sub_ranks=sub_ranks, prefill_tau=prefill_tau,
                            profile=profile, tokenizer=tokenizer, log=lambda m: ENGINE_LOG and print(m, file=sys.stderr), **kw)
+        self.image_token_id = getattr(self.e, "image_token_id", None)
         self.prefix_checkpoint = bool(os.environ.get("PT_PREFIX_CHECKPOINT") == "1" and gsq
                                       and not (skip_tau or sub_ranks or prefill_tau)
                                       and self.e.model_type == "qwen4_moe")
@@ -745,11 +749,22 @@ class MLXEngine:
         self.e.reset_all()
         self.reset()
 
+    def _image(self):
+        return {} if self.image is None else dict(image=self.image)
+
+    def _text_only(self, what, ids=()):
+        """These ways compare tokens or count positions in a line: never with an image (lowen/vision_prompt.py)."""
+        if self.image_token_id is None:
+            return
+        from lowen.vision_memory import holds_image
+        if self.image is not None or self.image_token_id in ids or holds_image(self.cache):
+            raise RuntimeError(f"{what}: not possible with an image")
+
     def prefill(self, ids):
         if PT_CLEAR_CHUNK:  # M-RAM6 2: the allocator's cached buffers go back to the OS between prompt chunks
             import mlx.core as mx
             mx.clear_cache()
-        return self.e.forward(list(ids), self.cache, decoding=False)
+        return self.e.forward(list(ids), self.cache, decoding=False, **self._image())
 
     def can_pair(self):
         """Only fresh, exact, fixed-budget sessions with ordinary eviction."""
@@ -764,6 +779,7 @@ class MLXEngine:
         """One short, cold prompt only. Account for the original two pass boundaries."""
         import mlx.core as mx
         from lowen.core.paired_cache import PromptResidency
+        self._text_only("paired prefill", ids)
         if not self.can_pair() or not (CKPT_MIN <= cut < 512 and 2 <= len(ids) - cut < 16):
             raise ValueError("Ineligible checkpoint pair")
         eng = self.e
@@ -796,6 +812,7 @@ class MLXEngine:
         eng._call_tokens = suffix_tokens or 1
 
     def long_prefill(self, ids):
+        self._text_only("long prefill", ids)
         if self._long_verified is None:
             from lowen.long_prompt import check_kernels
             try:
@@ -813,7 +830,7 @@ class MLXEngine:
             eng.prompt_budget, eng.prompt_trim, eng.auto_packed = old
 
     def step(self, tok):
-        return self.e.forward([int(tok)], self.cache, decoding=True)
+        return self.e.forward([int(tok)], self.cache, decoding=True, **self._image())
 
     def logits(self, h):
         import mlx.core as mx
@@ -832,9 +849,18 @@ class MLXEngine:
     def snapshot(self):
         """Qwen3-Next: the recurrent layers' state (MLX arrays are immutable: keeping the references is a copy) and the
         position; the attention layers are cut back to it on restore."""
-        return dict(pos=self._pos(), st=[None if c.is_trimmable() else list(c.cache) for c in self.cache])
+        if not self.image_reuse:
+            self._text_only("snapshot")
+        snap = dict(pos=self._pos(), st=[None if c.is_trimmable() else list(c.cache) for c in self.cache])
+        if self.image_token_id is None:
+            return snap
+        from lowen.vision_memory import mark_snapshot
+        return mark_snapshot(self.cache, snap)
 
     def restore(self, snap):
+        if self.image_token_id is not None:
+            from lowen.vision_memory import check_snapshot
+            check_snapshot(self.cache, snap)
         for c, st in zip(self.cache, snap["st"]):
             if st is None:
                 c.trim(c.offset - snap["pos"])
@@ -843,6 +869,8 @@ class MLXEngine:
 
     def park(self):
         """Hand over the current cache (kept aside by Session) and start an empty one."""
+        if not self.image_reuse:
+            self._text_only("park")
         c, self.cache = self.cache, None
         self.reset()
         return c
@@ -865,11 +893,13 @@ class MLXEngine:
 
     def save_prefix(self, f, n):
         from mlx_lm.models.cache import save_prompt_cache
+        self._text_only("saved prompt")
         assert self._pos() == n, "the engine must hold exactly the saved tokens"
         save_prompt_cache(str(f), self.cache)  # safetensors; the name need not end in .safetensors
 
     def load_prefix(self, f, n):
         from mlx_lm.models.cache import load_prompt_cache
+        self._text_only("saved prompt")
         cache = load_prompt_cache(str(f))
         # B6: the same structure as a fresh cache (nested classes, quantization) and every position at n
         if len(cache) != len(self.cache) or any(_layout(a) != _layout(b) for a, b in zip(cache, self.cache)):
@@ -1200,6 +1230,7 @@ class Result:
 
 class Session:
     """One engine + tokenizer. Not thread-safe: one generation at a time, always from the thread that loaded it."""
+    image_chunk = None  # tokens read at a time when the prompt holds an image, if less than chunk (vision_server.py)
 
     rates = None  # optional server diagnostics, never included in the output stream
 
@@ -1209,12 +1240,14 @@ class Session:
         self.defaults, self.chunk, self.model_id = defaults or Sampling(), chunk, model_id
         self.rewind = rewind  # rewind(n): keep only the first n tokens of the engine's state; None = impossible
         self._sep = {}  # think level -> tokens between an answer and the next turn (None: impossible); see next_turn
-        self.fed, self.dirty = [], False  # tokens in the engine's state; engine call in progress or failed
+        # tokens in the engine's state (with an image: their keys, lowen/vision_memory.py); engine call in progress or failed
+        self.fed, self.dirty = [], False
         # engines with recurrent layers (no rewind): copies of their state at the end of recent prompts
         self.ckpts = []  # dict(pos, ids: tuple of the tokens before pos, snap)
         self.prefix_checkpoint = not rewind and getattr(eng, "prefix_checkpoint", False)
         self.parked = []  # M-PFX: other conversations, most recently used last: dict(cache, fed, ckpts, bytes)
         self.slots = PFX_SLOTS if hasattr(eng, "park") else 1
+        self.image_run = None  # the image request being answered (vision_prompt.answer)
         self._kw = {}  # think level -> chat-template arguments
         self.turn_id = self._single("<|im_start|>")  # where a turn starts (Qwen chat format)
         self.system_markers = None
@@ -1277,7 +1310,8 @@ class Session:
         tail = ids[-4:]
         return self.think_ids[0] in tail and self.think_ids[1] not in tail[tail.index(self.think_ids[0]):]
 
-    def encode(self, messages, think="model", gen=True, tools=None):
+    def encode(self, messages, think="model", gen=True, tools=None, grids=None):
+        """grids: (t, h, w) in patches of each image of the messages, in order (lowen/vision_prompt.py)."""
         try:
             kw = dict(self.think_kwargs(think), **({"tools": tools} if tools else {}))
             ids = self.tok.apply_chat_template(messages, add_generation_prompt=gen, **kw)
@@ -1287,13 +1321,21 @@ class Session:
             ids = ids["input_ids"]
         if ids and isinstance(ids[0], list):
             ids = ids[0]
-        return [int(i) for i in ids]
+        ids = [int(i) for i in ids]
+        pad = getattr(self.eng, "image_token_id", None)
+        if grids is None and (pad is None or pad not in ids):
+            return ids
+        from lowen import vision_prompt
+        return vision_prompt.prompt_ids(self, messages, ids, grids)
 
-    def next_turn(self, history, content, think="model"):
+    def next_turn(self, history, content, think="model", images=False):
         """Prompt ids for a new user message after `history` (prompt + generated ids of the last turn), without
         re-encoding the answer: text -> tokens need not give back the generated tokens (and a template may drop
         earlier thinking), and then nothing could be reused. The model keeps what it generated, its thinking
-        included. None if the chat template does not simply append turns."""
+        included. None if the chat template does not simply append turns, or if a text conversation (not images) holds an
+        image token, which the model can write itself: encoded again, it is ordinary text."""
+        if not images and getattr(self.eng, "image_token_id", None) in history:
+            return None
         if think not in self._sep:
             # probe: [user a, assistant b] must be a prefix of [user a, assistant b, user c], and b must end with an
             # end-of-turn token; what follows that token (a newline) is the separator. A system header written by
@@ -1341,7 +1383,11 @@ class Session:
         return r
 
     def _pick(self, h, s, rng):
-        return sample(self.eng.logits(h), s, rng)
+        h = self.eng.logits(h)
+        if self.image_run is not None:
+            from lowen import vision_prompt
+            h = vision_prompt.ban(h, self.image_run.banned)
+        return sample(h, s, rng)
 
     def _prompt_cut(self, ids):
         # Start of the generation prompt (the last <|im_start|>), else before the last token.
@@ -1413,12 +1459,28 @@ class Session:
             # the shortest goes first (the cheapest to read again): an agent's main conversation outlives its side requests
             self.parked.remove(min(self.parked, key=lambda p: len(p["fed"])))
 
-    def stream(self, ids, max_tokens=None, sampling=None, stop=(), cancel=lambda: False, think=None):
+    def stream(self, ids, max_tokens=None, sampling=None, stop=(), cancel=lambda: False, think=None, image=None):
         """Generator of ("prefill", (done, total)), ("reasoning", str) and ("text", str), then one ("done", Result).
         `cancel()` is polled between tokens. Closing the generator early is safe. `think` (a Think) limits the
-        thinking; the thinking is recognised from the prompt (it ends inside <think>) or from a first <think> token."""
+        thinking; the thinking is recognised from the prompt (it ends inside <think>) or from a first <think> token.
+        `image`: the vision_prompt.ImagePrompt of ids, when they hold images."""
+        a = (ids, max_tokens, sampling, stop, cancel, think, image)
+        if image is None:
+            return self._stream(*a)
+        from lowen import vision_prompt
+        return vision_prompt.answer(self, lambda: self._stream(*a), ids, image)
+
+    def _stream(self, ids, max_tokens, sampling, stop, cancel, think, image=None):
         if not ids:
             raise UserError("empty prompt")
+        if image is None:
+            if self.image_run is not None:  # an image request left open: it ends here
+                from lowen import vision_prompt
+                vision_prompt.end(self)
+            if getattr(self.eng, "image_token_id", None) in ids:
+                raise UserError("the prompt holds image tokens without an image")
+        # what this prompt is compared by, and whether it may use and leave states
+        keys, keeps = (ids, True) if image is None else (image.keys, self.image_run.keeps)
         explicit = max_tokens
         max_tokens, s = self.room(len(ids), max_tokens), sampling or self.defaults
         explicit = explicit and max_tokens  # cut to the context, so the thinking budget leaves room for the answer
@@ -1435,15 +1497,15 @@ class Session:
             self.fed, self.ckpts = [], []
             self.parked.clear()  # the failure may have been memory: keep nothing aside
             self._call(self.eng.reset_all)
-        if self.slots > 1:
-            self._switch(ids)
+        if self.slots > 1 and keeps:
+            self._switch(keys)
         # continue from what the engine's state shares with this prompt; recurrent layers cannot be rewound, so for
         # them the prompt must extend the whole state. At least one token must be fed to get logits.
         top = min(len(self.fed), len(ids) - 1)
-        n = next((i for i in range(top) if self.fed[i] != ids[i]), top)
-        snaps = not self.rewind and hasattr(self.eng, "snapshot")
+        n = next((i for i in range(top) if self.fed[i] != keys[i]), top)
+        snaps = keeps and not self.rewind and hasattr(self.eng, "snapshot")
         if snaps and n < len(self.fed):  # back to the latest checkpoint this prompt starts with (an agent's next turn)
-            ck = self._matching_snapshot(self.ckpts, ids, n)
+            ck = self._matching_snapshot(self.ckpts, keys, n)
             if ck:
                 self.ckpts = [c for c in self.ckpts if c["pos"] <= ck["pos"]]  # later positions will be overwritten
                 self._call(self.eng.restore, ck["snap"])
@@ -1462,8 +1524,9 @@ class Session:
         # session, else saved when reached
         saveb = None
         aligned_system = False
-        b = promptstore.boundary(ids, self.turn_id) if self.store else None
-        if (b is None and not n and self.store and self.system_markers
+        store = self.store if image is None else None
+        b = promptstore.boundary(ids, self.turn_id) if store else None
+        if (b is None and not n and store and self.system_markers
                 and self.chunk == self.eng.prefill_chunk):
             # Only save states built from scratch with the same whole-block splits.
             b = promptstore.system_block(ids, self.turn_id, *self.system_markers, self.chunk)
@@ -1485,7 +1548,7 @@ class Session:
         cut = self._prompt_cut(ids)
         cut = cut if snaps and cut >= CKPT_MIN and cut > n and not any(c["pos"] == cut for c in self.ckpts) else None
         anchor = None
-        if (self.prefix_checkpoint and (not n or aligned_system) and cut and
+        if (image is None and self.prefix_checkpoint and (not n or aligned_system) and cut and
                 not any("chunk" in c for p in self.parked for c in p["ckpts"])):
             # Only the isolated system-block store guarantees a fresh run of whole
             # chunks. Its disk copy covers the instructions, RAM can cover the document.
@@ -1496,10 +1559,11 @@ class Session:
         if rates is not None:
             rates.begin(len(ids), res.reused_tokens)
         prefill = self.eng.prefill
-        if (not n and b is None and not self.parked and self.chunk == 4096 and self.max_ctx == 16384
+        chunk = min(self.chunk, self.image_chunk) if image is not None and self.image_chunk else self.chunk
+        if (image is None and not n and b is None and not self.parked and self.chunk == 4096 and self.max_ctx == 16384
                 and len(ids) >= 14000 and getattr(self.eng, "auto_long", False)):
             prefill = self.eng.long_prefill
-        if (getattr(self.eng, "pair_checkpoint", False) and not n and cut and b is None
+        if (image is None and getattr(self.eng, "pair_checkpoint", False) and not n and cut and b is None
                 and not (anchor or self.ckpts or self.parked) and cut < 512 and len(ids) <= self.chunk
                 and 2 <= len(ids) - cut < 16 and self.eng.can_pair()):
             if cancel():
@@ -1532,7 +1596,7 @@ class Session:
                 res.finish_reason = "cancelled"
                 yield "done", res
                 return
-            part = ids[n:min([n + self.chunk] + [c for c in (cut, saveb) if c and c > n])]
+            part = ids[n:min([n + chunk] + [c for c in (cut, saveb) if c and c > n])]
             # M-RAM6 1: the previous chunk's logits are never used: dropped before the next chunk, so their lazy graph
             # (the last layer's streams, outputs and expert buffers, ~0.36 GB at 4096 tokens) is not kept alive
             if PT_DROP_LOGITS:
@@ -1540,7 +1604,7 @@ class Session:
             if rates is not None:
                 rates.chunk(n, len(part))
             h = self._call(prefill, part)
-            self.fed += part
+            self.fed += keys[n:n + len(part)]
             n += len(part)
             if n == saveb:
                 self._call(self.store.save, self.eng, ids[:n])
@@ -1554,7 +1618,7 @@ class Session:
                 regular = [i for i, c in enumerate(self.ckpts) if "chunk" not in c]
                 if len(regular) >= CKPT_MAX:
                     self.ckpts.pop(regular[0])
-                self.ckpts.append(dict(pos=n, ids=tuple(ids[:n]), snap=self._call(self.eng.snapshot)))
+                self.ckpts.append(dict(pos=n, ids=tuple(keys[:n]), snap=self._call(self.eng.snapshot)))
             if n < len(ids):  # FastNext.prefill leaves its last token's cache accounting to the caller
                 self._call(self.eng.update_cache)
             yield "prefill", (n, len(ids))
