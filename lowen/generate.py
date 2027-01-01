@@ -1218,7 +1218,7 @@ class Result:
     decode_s: float = 0.0
     reasoning_tokens: int = 0       # tokens of thinking (included in completion_tokens)
     reasoning_s: float | None = None  # seconds from the first generated token to the end of the thinking
-    think_cut: str | None = None    # "tokens" or "time" when a thinking budget closed the thinking
+    think_cut: str | None = None    # a budget closed the thinking: "tokens", "time", "room"; "ended": the turn did
     ids: list = field(default_factory=list, repr=False)  # tokens after the prompt (generated, plus any wrap-up)
 
     prior_model_s: float = 0.0  # completed generations before the final tool-assisted answer
@@ -1629,6 +1629,20 @@ class Session:
         first = True  # the answer's first piece: the blank line the model writes after </think> is dropped
         while True:
             if tok in self.eos:
+                if thinking and res.completion_tokens + len(self.short_ids) + 1 < max_tokens and not cancel():
+                    # the model ended its turn inside its thinking, which would be an empty answer: close the thinking
+                    # in its place, and let it answer (once: it is no longer thinking)
+                    piece = rs.finish()
+                    if piece:
+                        yield "reasoning", piece
+                    h = self._call(self.eng.prefill, self.short_ids)
+                    self.fed += self.short_ids
+                    res.ids += self.short_ids
+                    res.completion_tokens += len(self.short_ids)
+                    thinking, res.think_cut, res.reasoning_s = False, "ended", time.perf_counter() - t1
+                    tok = self._call(self._pick, h, s, rng)
+                    self._call(self.eng.update_cache)
+                    continue
                 res.finish_reason = "stop"
                 break
             res.completion_tokens += 1

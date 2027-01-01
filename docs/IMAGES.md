@@ -60,7 +60,7 @@ running server: text, images made for the test, follow-up questions, two images 
 | The same questions with thinking off (earlier build of the same code) | 20 of 22 |
 | Text-only answers identical to v0.5.1 | 12 of 12 |
 | Invalid images refused with a reason | 12 of 12 |
-| Image questions asked again alone: same answer as in the mix | 21 of 22 (see the empty answer below) |
+| Image questions asked again alone: same answer as in the mix | 21 of 22; the other was an empty answer, fixed since (see below) |
 | Peak memory of the process | 5.6 GB (text only, v0.5.1: 5.1 GB) |
 | Time for one image question asked alone, thinking low | about 8 to 20 s |
 
@@ -69,6 +69,11 @@ tests.test_vision_positions tests.test_vision_session tests.test_vision_reuse te
 transformers (`tests.test_qwen4_vision_equivalence` and part of `tests.test_vision`) need torch and a recent transformers,
 and are skipped without them.
 
+The empty answer: the model wrote its answer as its thinking, then ended its turn, so the client received no text. The
+thinking is now closed in its place and the model answers. With the same change in the build I use every day, the same
+request gave the right answer two times out of two. The table above was measured before this change, which also applies to
+text requests.
+
 ## Known limits
 
 - **With thinking off, the model sometimes answers by habit instead of reading.** Asked which day is written on an image of
@@ -76,8 +81,6 @@ and are skipped without them.
   low, nine images of this kind out of nine were right.
 - **Needles on analog dials are often misread.** Do not rely on it for gauges.
 - **An answer can be wrong and sound sure.** Check what matters.
-- One follow-up question, sent on its own with thinking on, got an empty answer in both runs where it was tried. The
-  cause is not known.
 - Long agent prompts with images have not been measured.
 - Tested on one Mac only. Results from others are welcome.
 
