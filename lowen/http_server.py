@@ -191,6 +191,8 @@ class Service:
     """The session, plus: a lock (one generation at a time), and one worker thread that makes every engine call (the
     CPU kernel's OpenMP team belongs to the calling thread; HTTP threads come and go)."""
 
+    images = None  # lowen/vision_server.py (serve --eyes); None: an image is replaced by agentapi.OMITTED
+
     def __init__(self, load):
         self.worker = ThreadPoolExecutor(1, thread_name_prefix="engine")
         self.lock, self.tok_lock, self.count_lock = threading.Lock(), threading.Lock(), threading.Lock()
@@ -218,12 +220,17 @@ class Service:
             idle()
         gen, end = None, object()
         try:
-            gen = self.sess.stream(ids, req["max_tokens"], req["sampling"], req["stop"], cancel=lambda: self.stopping,
-                                   think=req.get("think"))
+            if req.get("images"):
+                gen = self.images.stream(self.sess, ids, req, cancel=lambda: self.stopping)
+            else:
+                gen = self.sess.stream(ids, req["max_tokens"], req["sampling"], req["stop"], cancel=lambda: self.stopping,
+                                       think=req.get("think"))
             self.conv, text = None, []
             while True:
                 try:
                     ev = self.worker.submit(next, gen, end).result()
+                except HTTPError:  # the eyes failed; the engine was not touched
+                    raise
                 except Exception as e:  # noqa: BLE001
                     raise EngineError(f"{type(e).__name__}: {e}") from e
                 if ev is end:
@@ -256,7 +263,7 @@ class Service:
         if (not c or len(m) != len(c["messages"]) + 2 or m[:-2] != c["messages"] or c["level"] != req["think"].level
                 or m[-2]["role"] != "assistant" or m[-2]["content"].strip() != c["text"].strip() or m[-1]["role"] != "user"):
             return None
-        return self.sess.next_turn(c["ids"], m[-1]["content"], c["level"])
+        return self.sess.next_turn(c["ids"], m[-1]["content"], c["level"], images=bool(req.get("images")))
 
     def run_job(self, prompt, max_tokens=None):
         """One delegated task (lowen/jobs.py), through the same lock as the chat requests."""
@@ -432,6 +439,9 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(404, "not found")
         svc, body, meta = self.svc, self._body(), None
         anthropic = path.startswith("/v1/messages")
+        taken = None
+        if svc.images is not None:
+            body, taken = svc.images.take(body)
         try:
             if anthropic:
                 body = agentapi.anthropic_to_openai(body, need_max=path == "/v1/messages")
@@ -440,10 +450,15 @@ class Handler(BaseHTTPRequestHandler):
         except agentapi.RequestError as e:
             raise HTTPError(400, str(e)) from None
         req = parse_chat(body, svc.sess.model_id, svc.sess.defaults, getattr(svc.sess, "think_default", None))
+        if taken is not None:
+            taken.place(req)
         try:
             with svc.tok_lock:
-                ids = None if req["tools"] else svc.follow_up(req)
-                ids = ids or svc.sess.encode(req["messages"], req["think"].level, tools=req["tools"])
+                if taken is not None:
+                    ids = svc.images.encode(svc, req)
+                else:
+                    ids = None if req["tools"] else svc.follow_up(req)
+                    ids = ids or svc.sess.encode(req["messages"], req["think"].level, tools=req["tools"])
                 req["forced"] = ""
                 if req["tool_choice"] and not svc.sess.thinks(ids):  # the answer must start with a call
                     req["forced"] = agentapi.forced_prefix(req["tool_choice"], svc.tool_format())

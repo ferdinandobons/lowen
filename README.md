@@ -294,7 +294,7 @@ print(r.choices[0].message.content)
 **Coding agents need patience.** An agent first sends a long prompt with its instructions and tools (1,000 to 30,000
 tokens, depending on the agent). The model reads all of it before the first word: on an 8 GB Mac that takes from seconds
 to minutes. After that, each turn reads only what is new. Raise your app's time limit. Making long prompts fast is our next
-goal. Not supported yet: images, several answers at once.
+goal. Not supported yet: several answers at once. Images: experimental, off by default, see [docs/IMAGES.md](docs/IMAGES.md).
 
 ## Results in detail
 

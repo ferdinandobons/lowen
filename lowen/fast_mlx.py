@@ -28,7 +28,7 @@ import mlx.nn as nn
 import numpy as np
 from concurrent.futures import CancelledError
 
-from lowen import autoconfig, gguf_index
+from lowen import autoconfig, gguf_index, vision_prompt
 from lowen.core import demand, policy, slot_distance
 from lowen.core.blobio import BlobFile, read_expert
 from lowen.core.lfu import LfuScores
@@ -251,6 +251,8 @@ class MacEngine:
             mx.eval(self.model.parameters())
         self.resident_gb = sum(v.nbytes for _, v in _leaves(self.model.parameters())) / 1e9
         self.k = self.blocks[0].top_k
+        # lowen/vision_prompt.py; None: this model does not read images
+        self.image_token_id = self.config.get("image_token_id") if self.model_type == "qwen4_moe" else None
         self.skip_tau, self.prefill_tau, self.sub_ranks, self.do_prefetch = skip_tau, prefill_tau, sub_ranks, prefetch
         self.prefetch_tau = prefetch_tau  # M5: prefetch only guesses with router weight >= this
         self.prefetch_history = None
@@ -886,14 +888,16 @@ class MacEngine:
             self._evict(victim)
         self.stats["prompt_trim_bytes"] += before - self.cache_bytes
 
-    def forward(self, ids, cache, decoding):
+    def forward(self, ids, cache, decoding, image=None):
         """Logits of the last token (lazy). Evaluate them, or drop them, before the next forward: the next call
-        reuses the buffers of the experts it evicts (_recycle), which this call's last layer may still read."""
+        reuses the buffers of the experts it evicts (_recycle), which this call's last layer may still read.
+        image: the prompt's vision_prompt.ImagePrompt, at every call once the prompt holds an image."""
         if self.live_memory is not None:
             self.live_memory.apply()
         self.decoding = decoding
         self.phase = "decode" if decoding else "prefill"
         self._call_tokens = len(ids)
+        extra = vision_prompt.model_args(self, ids, cache, image)
         if self.model_type == "qwen4_moe":  # the head on the last position only (C1: a 400 MB Q6_K kernel pass and
             if not decoding and len(ids) >= 512 and self.prompt_budget is not None:
                 saved = self.budget
@@ -902,14 +906,14 @@ class MacEngine:
                 try:
                     if self.prompt_trim:
                         self._trim_prompt_cache()
-                    h = self.model.model(mx.array([ids]), cache=cache)
+                    h = self.model.model(mx.array([ids]), cache=cache, **extra)
                 finally:
                     self.budget = saved
             elif not decoding and _small_prefill(self, len(ids)) and not os.getenv("PT_ALLOC_GB"):
                 with _limit_gguf_buffers():
-                    h = self.model.model(mx.array([ids]), cache=cache)
+                    h = self.model.model(mx.array([ids]), cache=cache, **extra)
             else:
-                h = self.model.model(mx.array([ids]), cache=cache)
+                h = self.model.model(mx.array([ids]), cache=cache, **extra)
             return self.model.lm_head(h[:, -1:])[0, -1]
         logits = self.model(mx.array([ids]), cache=cache)
         return logits[0, -1]
