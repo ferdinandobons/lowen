@@ -384,6 +384,40 @@ class Thinking(unittest.TestCase):
         self.assertEqual(s.fed, ids + res.ids)  # the engine state is the prompt, the thinking, the wrap-up and the answer
         self.assertIn(UNTHINK, res.ids)
 
+    def ended_in_thinking(self, thinking, answer):
+        """A model that ends its turn inside its thinking, and says `answer` once the thinking is closed."""
+        eng = FakeEngine(list(thinking))
+        s = g.Session(eng, ThinkTok(), 4096, {EOS}, chunk=64, model_id="fake")
+        real = eng.prefill
+
+        def prefill(ids):
+            real(ids)
+            if ids[-1] == UNTHINK:
+                eng.reply = list(answer)
+
+        eng.prefill = prefill
+        return s, s.encode([dict(role="user", content="q")])
+
+    def test_turn_ended_inside_the_thinking_still_answers(self):
+        """Seen with Qwen4: the answer written as the thinking, then the end of the turn. The client got an empty answer."""
+        s, ids = self.ended_in_thinking(b"yellow", b"Yellow")
+        r, t, res = self.events(s, ids, max_tokens=50)
+        self.assertEqual((r, t, res.finish_reason, res.think_cut), ("yellow", "Yellow", "stop", "ended"))
+        self.assertEqual(res.ids, list(b"yellow") + s.short_ids + list(b"Yellow"))
+        self.assertEqual(res.completion_tokens, len(res.ids))
+        self.assertEqual(s.fed, ids + res.ids)
+        s, ids = self.ended_in_thinking(b"", b"Yellow")  # nothing thought at all
+        self.assertEqual(self.events(s, ids, max_tokens=50)[:2], ("", "Yellow"))
+
+    def test_turn_ended_inside_the_thinking_stops_once(self):
+        s, ids = self.ended_in_thinking(b"hm", b"")  # still nothing to say: the turn ends, no loop
+        r, t, res = self.events(s, ids, max_tokens=50)
+        self.assertEqual((r, t, res.finish_reason), ("hm", "", "stop"))
+        s, ids = self.ended_in_thinking(b"yellow", b"Yellow")  # no room left for an answer: as before
+        r, t, res = self.events(s, ids, max_tokens=7)
+        self.assertEqual((r, t, res.finish_reason, res.think_cut), ("yellow", "", "stop", None))
+        self.assertEqual(s.fed, ids + res.ids)
+
     def test_short_wrap_when_nearly_out_of_tokens(self):
         eng = FakeEngine(list(b"x" * 100))
         s = g.Session(eng, ThinkTok(), 4096, {EOS}, chunk=64, model_id="fake")

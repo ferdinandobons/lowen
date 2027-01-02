@@ -8,6 +8,8 @@ Lowen:
 - QSA indexer (A2) as mlx-lm's QSAIndexer, masked path only (the 8-bit KV cache goes through the quantized SDPA with
   a dense mask): up to indexer_budget (2048) visible tokens it selects every past token and attention is causal; each
   attention layer's cache is an AttnCache (keys/values, then the indexer's raw keys with the block keys as values);
+- images: with `positions` (vision_positions.ImagePositions) the rotations take the three-axis positions instead of the
+  cache's offset (`rot`: attention, selector queries, selector block keys); without, nothing changes;
 - the routed experts are not in the (slim) checkpoint: MacEngine replaces each mlp with StreamMoE.
 The checkpoint (mlx-community/Qwen4-35B-A3B-4bit-text) is already in mlx-lm's layout: norms stored as 1 + w, block
 inject merged into input_mix_weight_down, one n-gram table per head.
@@ -226,7 +228,7 @@ class QSAIndexer(nn.Module):
         self.rope = nn.RoPE(rotary_dim, base=a.rope_theta)
         self.block_rope = nn.RoPE(rotary_dim, base=a.rope_theta, scale=self.compress_ratio)  # block n at n * r
 
-    def _update_cache(self, raw_k, cache):
+    def _update_cache(self, raw_k, cache, rot=None):
         """Raw keys into the cache (all of them returned); each new row's value = key of the block ending at it."""
         S, r = raw_k.shape[1], self.compress_ratio
         keys = cache.update_and_fetch(raw_k[:, None], raw_k[:, None])[0][:, 0]
@@ -238,11 +240,12 @@ class QSAIndexer(nn.Module):
         B, m, d = rows.shape
         windows = mx.as_strided(rows, (B, S, r, d), (m * d, d, d, 1))
         pooled = windows.astype(mx.float32).mean(axis=2).astype(keys.dtype)
-        block_keys = self.rope(self.k_layernorm(pooled), offset=start)  # RoPE at the block's first token
+        pooled = self.k_layernorm(pooled)  # RoPE at the block's first token, maybe read by an earlier call
+        block_keys = self.rope(pooled, offset=start) if rot is None else rot(pooled, start)
         cache.values[..., n - S:n, :] = block_keys[:, None]
         return keys
 
-    def __call__(self, x, cache=None):
+    def __call__(self, x, cache=None, rot=None):
         """(token positions [B, S, (k + 1) r], valid mask) of each query: the picked blocks, then its own partial
         block; None when every visible token fits the budget (causal attention)."""
         B, S, _ = x.shape
@@ -253,17 +256,19 @@ class QSAIndexer(nn.Module):
         raw_k = qk[..., split:].reshape(B, S, self.head_dim)  # one key head
         offset = cache.offset if cache is not None else 0
         if cache is not None:
-            raw_k = self._update_cache(raw_k, cache)
+            raw_k = self._update_cache(raw_k, cache, rot)
         kv_len = raw_k.shape[1]
         if kv_len <= self.token_budget:
             return None
         n_blocks = kv_len // r
         if cache is None:
             blocks = raw_k[:, :n_blocks * r].reshape(B, n_blocks, r, self.head_dim)
-            block_keys = self.block_rope(self.k_layernorm(blocks.astype(mx.float32).mean(axis=2).astype(raw_k.dtype)))
+            block_keys = self.k_layernorm(blocks.astype(mx.float32).mean(axis=2).astype(raw_k.dtype))
+            block_keys = self.block_rope(block_keys) if rot is None else rot(block_keys, 0, step=r)
         else:
             block_keys = cache.values[:, 0, r - 1:n_blocks * r:r]
-        q = self.rope(self.q_layernorm(q).transpose(0, 2, 1, 3), offset=offset).astype(mx.float32)
+        q = self.q_layernorm(q).transpose(0, 2, 1, 3)
+        q = (self.rope(q, offset=offset) if rot is None else rot(q, offset)).astype(mx.float32)
         n_complete = mx.broadcast_to((offset + 1 + mx.arange(S)) // r, (B, S))
         all_visible = offset + 1 >= n_blocks * r
         k = min(self.block_topk, n_blocks)
@@ -338,7 +343,7 @@ class Attention(nn.Module):
         self.rope = nn.RoPE(int(a.head_dim * a.partial_rotary_factor), base=a.rope_theta)
         self.indexer = QSAIndexer(a)
 
-    def __call__(self, x, mask=None, cache=None):
+    def __call__(self, x, mask=None, cache=None, rot=None):
         B, S, _ = x.shape
         kv_cache, idx_cache = (cache[0], cache[1]) if cache is not None else (None, None)
         offset = kv_cache.offset if kv_cache is not None else 0
@@ -347,10 +352,13 @@ class Attention(nn.Module):
         q = self.q_norm(q).transpose(0, 2, 1, 3)
         k = self.k_norm(self.k_proj(x).reshape(B, S, self.n_kv_heads, -1)).transpose(0, 2, 1, 3)
         v = self.v_proj(x).reshape(B, S, self.n_kv_heads, -1).transpose(0, 2, 1, 3)
-        q, k = self.rope(q, offset=offset), self.rope(k, offset=offset)
+        if rot is None:
+            q, k = self.rope(q, offset=offset), self.rope(k, offset=offset)
+        else:
+            q, k = rot(q, offset), rot(k, offset)
         if kv_cache is not None:
             k, v = kv_cache.update_and_fetch(k, v)
-        selection = self.indexer(x, idx_cache)
+        selection = self.indexer(x, idx_cache, rot)
         kv_len = (k[0] if hasattr(kv_cache, "bits") else k).shape[2]
         sel_rows = None
         if selection is not None and _MASK_SLICED and S > 16:
@@ -663,7 +671,7 @@ class DecoderLayer(nn.Module):
         self.attn_hyper_connection = GatedResidual(a)
         self.mlp_hyper_connection = GatedResidual(a)
 
-    def __call__(self, h, mask, conv_mask, cache, ids, started=None):
+    def __call__(self, h, mask, conv_mask, cache, ids, started=None, rot=None):
         if self.ple is not None:
             h = h + self.ple(h.astype(mx.bfloat16) if FP32_STREAM else h, ids, cache, mask=conv_mask, started=started)
         x, inject = self.attn_hyper_connection(h)
@@ -672,7 +680,7 @@ class DecoderLayer(nn.Module):
         if self.layer_type == "linear_attention":
             x = self.linear_attn(x, conv_mask, cache)
         else:
-            x = self.self_attn(x, mask, cache)
+            x = self.self_attn(x, mask, cache, rot)
         h = _inject(h, x, inject)
         x, inject = self.mlp_hyper_connection(h)
         if FP32_STREAM:
@@ -686,6 +694,7 @@ class Qwen4Model(nn.Module):
     def __init__(self, a: TextArgs):
         super().__init__()
         self.hc = a.hc_count
+        self.args = a
         self.embed_tokens = nn.Embedding(a.vocab_size, a.hidden_size)
         self.layers = [DecoderLayer(a, i) for i in range(a.num_hidden_layers)]
         self.hyper_connection_mixer = GatedResidual(a, use_combine=False)  # no final norm: the mixer normalizes
@@ -698,10 +707,26 @@ class Qwen4Model(nn.Module):
             h = h.astype(mx.float32)
         return h
 
-    def __call__(self, ids, cache=None):
-        h = self.embed_tokens(ids)
+    def __call__(self, ids, cache=None, input_embeddings=None, positions=None):
+        """input_embeddings [1, S, d]: in place of those of ids (vision_positions.merge_image_embeddings); ids stay
+        needed (n-gram tables). positions: the whole prompt's ImagePositions, at every call once it holds an image."""
+        if input_embeddings is None:
+            h = self.embed_tokens(ids)
+        elif positions is None:
+            raise ValueError("input_embeddings without positions: the image would be read in the wrong places")
+        elif input_embeddings.shape[:-1] != ids.shape:
+            raise ValueError(f"input_embeddings {input_embeddings.shape} for tokens {ids.shape}")
+        else:
+            h = input_embeddings
         if cache is None:
             cache = [None] * len(self.layers)
+        rot = None
+        if positions is not None:
+            attn = cache[self.first_attention]
+            offset = attn.offset if attn is not None else 0
+            positions.check(ids, offset, input_embeddings is not None)
+            # from the first token of the selector's block that this call may complete
+            rot = positions.rotary(self.args, offset - (self.args.indexer_compress_ratio - 1), offset + ids.shape[1])
         mask = create_attention_mask(h, cache[self.first_attention])
         conv_mask = create_ssm_mask(h, cache[self.first_linear])
         h = self._expand(h)
@@ -710,7 +735,7 @@ class Qwen4Model(nn.Module):
         started = [layer.ple.start(ids, c) if layer.ple is not None and conv_mask is None else None
                    for layer, c in zip(self.layers, cache)]
         for layer, c, st in zip(self.layers, cache, started):
-            h = layer(h, mask=mask, conv_mask=conv_mask, cache=c, ids=ids, started=st)
+            h = layer(h, mask=mask, conv_mask=conv_mask, cache=c, ids=ids, started=st, rot=rot)
         return self.hyper_connection_mixer(h)
 
     def checkpoint_pair(self, prefix, suffix, cache, lfu):
@@ -755,8 +780,8 @@ class Model(nn.Module):
         self.model = Qwen4Model(args.text)
         self.lm_head = nn.Linear(args.text.hidden_size, args.text.vocab_size, bias=False)
 
-    def __call__(self, inputs, cache=None, input_embeddings=None):
-        return self.lm_head(self.model(inputs, cache))
+    def __call__(self, inputs, cache=None, input_embeddings=None, positions=None):
+        return self.lm_head(self.model(inputs, cache, input_embeddings, positions))
 
     def sanitize(self, weights):
         """The checkpoint is in mlx-lm's layout already. Dropped: the n-gram tables (read from disk), MTP and vision
