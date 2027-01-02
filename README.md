@@ -89,7 +89,7 @@ sh scripts/install.sh &&
 export PATH="$HOME/.local/share/lowen/bin:$PATH"
 ```
 
-Skipped the download or lost your connection? Run `sh scripts/install.sh model` in the project folder to resume without reinstalling.
+Skipped the download or lost your connection? Run `sh scripts/install.sh model` in the project folder to resume without reinstalling. The source installer checks configuration and tokenizer files before fetching the weights. If an older installer skipped JSON files, [see the recovery steps](docs/MAC_QUICKSTART.md#troubleshooting).
 
 Already cloned the repository? Run `sh scripts/install.sh` from your existing project folder and use that folder in place of `~/Lowen` below. If installation stops before printing a result, fix the reported error and run the installer again.
 

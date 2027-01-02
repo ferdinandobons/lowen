@@ -27,7 +27,7 @@ After the platform check, the installer offers to download the model if needed. 
 sh scripts/install.sh model
 ```
 
-The installer shows the free space and asks before downloading the model from Hugging Face. It fetches the ISTA-DASLab weights (15.05 GB), Q8_0 n-gram table (21.76 GB) and mlx-community configuration and tokenizer (about 23 MB). It creates `gsq.json` and checks both files. A new download needs 40 GB free. Keep the partial files and their `.ranges.json` records to resume. Noninteractive runs skip the download unless explicitly authorized with `--download-model`.
+The installer shows the free space and asks before downloading the model from Hugging Face. It fetches the ISTA-DASLab weights (15.05 GB), Q8_0 n-gram table (21.76 GB) and mlx-community configuration and tokenizer (about 23 MB). It checks the configuration and tokenizer first and retries failed or incomplete metadata downloads once. It then fetches the GGUF ranges, creates `gsq.json` and checks both files. A new download needs 40 GB free. Keep the partial files and their `.ranges.json` records to resume. Noninteractive runs skip the download unless explicitly authorized with `--download-model`.
 
 <details>
 <summary>Manual download and custom configuration</summary>
@@ -66,10 +66,10 @@ The first two commands fetch from the main GGUF; the third from the n-gram GGUF.
 .venv/bin/python bench/gguf_fetch.py ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf ~/models/Qwen4-35B-A3B-ngram --tensors per_layer_token_embd
 ```
 
-Download the configuration, tokenizer and chat template from mlx-community (about 23 MB). The file filters exclude the 4-bit model weights.
+Download the configuration, tokenizer and chat template from mlx-community (about 23 MB). Use these exact filenames. Some versions of `hf` show success but skip the JSON files with several patterns after one `--include`.
 
 ```bash
-.venv/bin/hf download mlx-community/Qwen4-35B-A3B-4bit-text --include "*.json" "*.jinja" "*.txt" --local-dir ~/models/Qwen4-35B-A3B-GSQ
+.venv/bin/hf download mlx-community/Qwen4-35B-A3B-4bit-text config.json tokenizer.json tokenizer_config.json chat_template.jinja generation_config.json merges.txt vocab.json --local-dir ~/models/Qwen4-35B-A3B-GSQ
 ```
 
 Create `gsq.json` for the default paths. Skip this block if you already have a custom configuration.
@@ -155,6 +155,7 @@ Keep at least 3 GB free on the SSD. Close other heavy apps for more consistent r
 | The wrong version starts | Run `type -a lowen`. An existing shell alias or function can override the shortcut. Use `~/Lowen/.venv/bin/lowen` directly or update the conflicting alias. |
 | `command not found: lowen` | Open a new Terminal window or run `export PATH="$HOME/.local/share/lowen/bin:$PATH"`. Check that the project folder has not moved. |
 | `No model found` | Finish step 2 or specify an existing folder with `lowen --model /path/to/model-folder`. |
+| Setup stopped at the tokenizer or reported missing `config.json` | For guided setup, update the source checkout and rerun `sh scripts/install.sh model`. Keep the GGUF files and their range records. For manual setup, repeat the seven-file command in step 2 in the same model folder. |
 | Missing GGUF data | Check both paths in `gsq.json`. Resume the corresponding download in step 2, then repeat the model check. |
 | `no configuration fits` | Close memory-heavy apps and try again. |
 | Another session is active | Press Enter to cancel. Use `close PID` only if you can interrupt the other session and discard its unsaved chat. Running both with `keep` uses extra RAM. |

@@ -26,23 +26,71 @@ RESUME = ("Return to Lowen and choose Set Up Model again." if LAUNCHER else
           "Run sh scripts/install.sh model from the project folder to continue.")
 
 
+# Positional filenames work across hf versions. With some parsers a single
+# --include followed by several globs silently drops the first glob.
+METADATA_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja",
+                  "generation_config.json", "merges.txt", "vocab.json")
+
+
+def valid_metadata(path):
+    if not path.is_file() or not path.stat().st_size:
+        return False
+    try:
+        if path.suffix != ".json":
+            return bool(path.read_text(encoding="utf-8").strip())
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or not data:
+        return False
+    if path.name == "config.json":
+        return data.get("model_type") == "qwen4_moe"
+    if path.name == "tokenizer.json":
+        return isinstance(data.get("model"), dict) and bool(data["model"])
+    return True
+
+
+def fetch_metadata(base, staged):
+    """Retry once, bypassing a stale Hub cache for missing or damaged files."""
+    names = METADATA_FILES
+    for attempt in range(2):
+        if shutil.disk_usage(base).free < 3_100_000_000:
+            raise OSError("Free more disk space for the tokenizer and the 3 GB reserve.")
+        for path in (staged, staged / ".cache", *(staged / name for name in METADATA_FILES)):
+            if path.is_symlink():
+                raise OSError(f"Refusing to write through a link at {path}.")
+        flags = ["--force-download"] if attempt else []
+        try:
+            subprocess.run([str(CLI.with_name("hf")), "download", METADATA, *names, *flags,
+                            "--local-dir", str(staged)], check=True)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode < 0:
+                raise
+            if attempt:
+                raise OSError(f"Could not download {', '.join(names)} from {METADATA}. "
+                              "Check your connection and the hf error above.") from exc
+            print("Metadata download failed. Retrying once.", flush=True)
+            continue
+        names = [name for name in METADATA_FILES if not valid_metadata(staged / name)]
+        if not names:
+            return
+        message = f"Missing or invalid files from {METADATA}: {', '.join(names)}."
+        if attempt:
+            raise OSError(message)
+        print(message + " Retrying once.", flush=True)
+
+
 def download(base):
-    for i, (label, path, pattern) in enumerate(PARTS, 1):
+    # Fail early if the tokenizer is unavailable, before transferring 37 GB.
+    base.mkdir(parents=True, exist_ok=True)
+    staged = base / ("." + MODEL + ".setup")
+    print("[1/4] Configuration and tokenizer", flush=True)
+    fetch_metadata(base, staged)
+    for i, (label, path, pattern) in enumerate(PARTS, 2):
         print(f"[{i}/4] {label}", flush=True)
         subprocess.run([sys.executable, str(ROOT / "bench/gguf_fetch.py"), REPO,
                         Path(*path.parts[1:]).as_posix(), str(base / path.parts[0]),
                         "--tensors", pattern, "--reserve-gb", "3"], check=True)
-    print("[4/4] Configuration and tokenizer", flush=True)
-    if shutil.disk_usage(base).free < 3_100_000_000:
-        raise OSError("Free more disk space for the tokenizer and the 3 GB reserve.")
-    staged = base / ("." + MODEL + ".setup")
-    if staged.is_symlink():
-        raise OSError(f"Refusing to write through a link at {staged}.")
-    subprocess.run([str(CLI.with_name("hf")), "download", METADATA, "--include", "*.json", "*.jinja",
-                    "*.txt", "--local-dir", str(staged)], check=True)
-    for name in ("config.json", "tokenizer.json", "tokenizer_config.json"):
-        if not (staged / name).is_file():
-            raise OSError(f"Missing {name} in the metadata download.")
     manifest = {"gguf": str(Path("..") / WEIGHTS), "ngram_gguf": str(Path("..") / NGRAM)}
     target = staged / "gsq.json"
     if target.exists():

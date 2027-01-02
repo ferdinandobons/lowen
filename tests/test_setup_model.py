@@ -34,8 +34,11 @@ class GuidedSetup(unittest.TestCase):
         if cmd[1] == "download":
             folder = Path(cmd[-1])
             folder.mkdir(parents=True, exist_ok=True)
-            for name in ("config.json", "tokenizer.json", "tokenizer_config.json"):
-                (folder / name).write_text("{}")
+            for name in cmd[3:cmd.index("--local-dir")]:
+                if name in sm.METADATA_FILES:
+                    data = {"config.json": {"model_type": "qwen4_moe"},
+                            "tokenizer.json": {"model": {"type": "BPE"}}}.get(name, {"ok": True})
+                    (folder / name).write_text(json.dumps(data))
         elif cmd[1].endswith("gguf_fetch.py"):
             target = Path(cmd[4]) / cmd[3]
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -47,9 +50,11 @@ class GuidedSetup(unittest.TestCase):
         self.answer.assert_called_once()
         commands = [c.args[0] for c in self.run.call_args_list]
         self.assertEqual(len(commands), 6)
-        self.assertEqual([cmd[6] for cmd in commands[1:4]], [x[2] for x in sm.PARTS])
-        self.assertTrue(all(c[-2:] == ["--reserve-gb", "3"] for c in commands[1:4]))
-        self.assertEqual(commands[4][3:7], ["--include", "*.json", "*.jinja", "*.txt"])
+        self.assertEqual([cmd[6] for cmd in commands[2:5]], [x[2] for x in sm.PARTS])
+        self.assertTrue(all(c[-2:] == ["--reserve-gb", "3"] for c in commands[2:5]))
+        self.assertEqual(commands[1][1:-2], ["download", sm.METADATA, "config.json", "tokenizer.json",
+                                             "tokenizer_config.json", "chat_template.jinja",
+                                             "generation_config.json", "merges.txt", "vocab.json"])
         self.assertEqual(commands[5][1:], ["doctor", "--model", str(self.model), "--disk-test"])
         manifest = json.loads((self.model / "gsq.json").read_text())
         for key, file in (("gguf", sm.WEIGHTS), ("ngram_gguf", sm.NGRAM)):
@@ -58,6 +63,70 @@ class GuidedSetup(unittest.TestCase):
         sm.setup()
         self.run.assert_called_once()
         self.answer.assert_called_once()
+
+    def test_successful_hf_exit_with_incomplete_files(self):
+        def partial(cmd, check):
+            if cmd[1] == "download" and "--force-download" not in cmd:
+                self.fake(cmd[:3] + cmd[4:], check)  # config.json silently omitted
+                (Path(cmd[-1]) / "tokenizer.json").write_text('{"truncated"')
+            else:
+                self.fake(cmd, check)
+        self.run.side_effect = partial
+        sm.setup()
+        retry = self.run.call_args_list[2].args[0]
+        self.assertEqual(retry[3:-2], ["config.json", "tokenizer.json", "--force-download"])
+        self.assertTrue((self.model / "gsq.json").is_file())
+
+    def test_invalid_metadata_never_starts_weights_or_publishes(self):
+        def broken(cmd, check):
+            self.fake(cmd, check)
+            if cmd[1] == "download":
+                (Path(cmd[-1]) / "chat_template.jinja").write_text(" ")
+        self.run.side_effect = broken
+        with self.assertRaisesRegex(OSError, "chat_template.jinja"):
+            sm.setup()
+        self.assertEqual(self.run.call_count, 3)
+        self.assertFalse(self.model.exists())
+        self.assertFalse((self.base / sm.WEIGHTS).exists())
+
+    def test_transient_metadata_failure_and_resume(self):
+        self.run.side_effect = [None, subprocess.CalledProcessError(1, ["hf"]),
+                                subprocess.CalledProcessError(1, ["hf"])]
+        with self.assertRaisesRegex(OSError, "Could not download"):
+            sm.setup()
+        self.assertEqual(self.run.call_count, 3)
+        self.assertFalse(self.model.exists())
+        self.run.side_effect = self.fake
+        sm.setup()
+        self.assertTrue((self.model / "gsq.json").is_file())
+
+    def test_retry_rechecks_free_space(self):
+        def fail(cmd, check):
+            if cmd[1] == "download":
+                self.disk.return_value.free = 3_000_000_000
+                raise subprocess.CalledProcessError(1, cmd)
+        self.run.side_effect = fail
+        with self.assertRaisesRegex(OSError, "3 GB reserve"):
+            sm.setup()
+        self.assertEqual(self.run.call_count, 2)
+
+    def test_managed_download_uses_same_metadata_checks(self):
+        base = self.base / "Lowen" / "Qwen4-GSQ"
+        base.mkdir(parents=True)
+        (base / ".managed").touch()
+        with patch.object(sm, "verify_model") as verify, patch.dict("sys.modules", certifi=unittest.mock.Mock(where=lambda: "test")):
+            sm.setup(approved=True, managed=True)
+        verify.assert_called_once_with(base / sm.MODEL)
+        self.assertTrue((base / sm.MODEL / "tokenizer.json").exists())
+        self.answer.assert_not_called()
+
+    def test_links_inside_staging_are_refused(self):
+        staged = self.base / ("." + sm.MODEL + ".setup")
+        staged.mkdir(parents=True)
+        (staged / "config.json").symlink_to(self.home / "other")
+        with self.assertRaisesRegex(OSError, "link"):
+            sm.setup()
+        self.run.assert_called_once()
 
     def test_no_consent(self):
         for value in ("", "n", "ok"):
