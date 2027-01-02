@@ -157,6 +157,22 @@ def args(*argv):
 
 
 class Generation(unittest.TestCase):
+    def test_text_prefill_slices_each_chunk_once(self):
+        slices = []
+
+        class Tokens(list):
+            def __getitem__(self, key):
+                if isinstance(key, slice) and key.start is not None and key.start >= 0:
+                    slices.append(key.indices(len(self))[:2])
+                return super().__getitem__(key)
+
+        ids = Tokens(range(12))
+        s = session("hello", chunk=4)
+        text, _ = collect(s, ids)
+        self.assertEqual(text, "hello")
+        self.assertEqual(s.fed[:len(ids)], list(ids))
+        self.assertEqual(slices, [(0, 4), (4, 8), (8, 12)])
+
     def test_stops_at_eos_and_counts(self):
         s = session("hello")
         text, r = collect(s, [1, 2, 3, 4, 5])

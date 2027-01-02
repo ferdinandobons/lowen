@@ -1613,7 +1613,10 @@ class Session:
             if rates is not None:
                 rates.chunk(n, len(part))
             h = self._call(prefill, part)
-            self.fed += keys[n:n + len(part)]
+            if image is None:
+                self.fed += part
+            else:
+                self.fed += keys[n:n + len(part)]
             n += len(part)
             if n == saveb:
                 self._call(self.store.save, self.eng, ids[:n])
