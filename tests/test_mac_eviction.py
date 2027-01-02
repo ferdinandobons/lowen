@@ -21,6 +21,45 @@ class Eviction(unittest.TestCase):
         e.slab = e._last_out = e._spec_pend = None
         return e
 
+    def test_preload_fits_before_reads_including_alignment(self):
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        from lowen.core.lfu import LfuScores
+
+        e = MacEngine.__new__(MacEngine)
+        e.inflight, e.dying, e.lfu, e.stats = {}, [], LfuScores(), {}
+        e.prefetch_history = e.slot_distances = e.slab = None
+        e.rotate_slots = e.probation = e.slot_pool = False
+        e.preload = e.exact_slots = e.zc = True
+        e.src = SimpleNamespace(nbytes=lambda key: (90_000, 110_000)[key[0]])
+        e.L, e.E, e.nB = 2, 100, 80
+        e.warm = {(1, 99): 1.0}
+        e.file = SimpleNamespace(bytes_read=0)
+        e._expert = lambda buf, key: key
+        reads = []
+
+        def submit(key):
+            reads.append(key)
+            e.file.bytes_read += e.src.nbytes(key)
+            f = Future()
+            f.set_result(None)
+            e.inflight[key] = (f, None)
+
+        e.submit = submit
+        e._evict = lambda key: self.fail(f"preload evicted {key}")
+        # A partial second batch, including one higher-ranked, larger expert.
+        e.budget = 65 * (100_000 + 16_384) + 10_000
+        for expected in (65, 64):
+            reads.clear()
+            e.reset_all()
+            self.assertEqual(len(reads), expected)
+            self.assertEqual(reads[0], (1, 99))
+            self.assertEqual(set(reads), set(e.cache))
+            self.assertEqual(e.cache_bytes, sum(e._slot_bytes(k) for k in reads))
+            self.assertLessEqual(e.cache_bytes, e.budget)
+            self.assertEqual(e.stats["preload_bytes"], e.cache_bytes - 16_384 * expected)
+            e.budget -= 1
+
     def test_interrupted_recycling(self):
         e = self.engine()
         with patch.object(e, "_recycle", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):

@@ -434,6 +434,16 @@ class MacEngine:
         if self.preload:
             from lowen.core.warmstart import order  # the user's most used experts first, if a profile exists
             keys = order(self.warm, self.L, self.E, self.nB)
+            if self.exact_slots and self.slab is None:
+                # nB estimates the count from the mean payload. Charge the real
+                # aligned slots before issuing reads, including the final batch.
+                # Otherwise preload itself can evict the highest-ranked keys.
+                remaining = self.budget
+                for index, key in enumerate(keys):
+                    remaining -= self._slot_bytes(key)
+                    if remaining < 0:
+                        keys = keys[:index]
+                        break
             LOAD_PROGRESS.update(done=0, total=len(keys))
             for j in range(0, len(keys), 64):
                 LOAD_PROGRESS["done"] = j

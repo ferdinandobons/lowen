@@ -73,7 +73,10 @@ Across eight two-turn sessions (two series in opposite order, four runs per conf
   it reads 7 % less data than the next best value.
 - Memory is counted in bytes, with a hard limit. Spare buffers are kept in a small pool with a fixed size, so the
   engine's memory does not creep up over a long run.
-- The cache starts filled, spread evenly over the model, so the first answer does not start cold.
+- At startup Lowen preloads frequently used experts first, then spreads the remaining reads over the layers.
+  For individual GSQ slots it checks each expert’s actual size plus 16 KiB for alignment before starting
+  the reads. Preloading stops at the last ranked expert that fits, so it cannot evict earlier entries.
+  A selected expert missing from the cache is still read on demand.
 
 **Reading early**
 - While the model computes one step, Lowen predicts what the next step will need and starts reading it.
