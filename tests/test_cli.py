@@ -1102,6 +1102,58 @@ class Commands(Temp):
         self.assertFalse(s.dirty)
 
 
+class ServerRatesTest(unittest.TestCase):
+    def test_prefill_estimate_and_measured_rates(self):
+        eng = g.MLXEngine.__new__(g.MLXEngine)
+        eng.e = types.SimpleNamespace(L=40, memprof=None)
+        s = types.SimpleNamespace(eng=eng)
+        http_server.ServerRates.attach(s)
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log), mock.patch.object(http_server.time, "perf_counter",
+                                                               side_effect=[10, 10, 11, 12, 14]):
+            s.rates.begin(200, 80)
+            s.rates.chunk(80, 80)
+            eng.e.memprof("experts", 10, routed=3)
+            eng.e.memprof("sync", 10)
+            self.assertEqual(log.getvalue(), "")
+            eng.e.memprof("sync", 20)
+            self.assertIn("[pp] ~40/120 new tokens, 80 reused, ~20.00 tok/s", log.getvalue())
+            s.rates.chunk(160, 40)
+            s.rates.first_token(16)
+            eng.e.memprof("sync", 20)  # a thinking wrap-up cannot restart pp
+            for elapsed in (0, 0.5, 1, 1.5, 2):
+                s.rates.token(elapsed)
+            self.assertIn("[tg] 5 tokens sampled, 2.00 tok/s", log.getvalue())
+            s.rates.finish(g.Result(decode_s=2, completion_tokens=8, finish_reason="stop"))
+        self.assertIn("[pp] 120/120 new tokens, 80 reused, 20.00 tok/s", log.getvalue())
+        self.assertEqual(log.getvalue().count("[pp]"), 3)
+        self.assertEqual(log.getvalue().count("[tg]"), 2)
+        self.assertIn("5 tokens sampled, 2.00 tok/s (stop)", log.getvalue())
+
+    def test_reuse_multibyte_and_request_reset(self):
+        s = session("😀")
+        http_server.ServerRates.attach(s)
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            text, first = collect(s, [1, 2, 3])
+            self.assertEqual(text, "😀")
+            self.assertIn("4 tokens sampled", log.getvalue())
+            prefix = list(s.fed)
+            _, second = collect(s, prefix + [4, 5], max_tokens=1)
+        self.assertEqual(second.reused_tokens, len(prefix))
+        self.assertIn(f"2/2 new tokens, {len(prefix)} reused", log.getvalue())
+        self.assertIn("1 tokens sampled, n/a (length)", log.getvalue())
+        self.assertNotIn("😀", log.getvalue())
+
+    def test_no_answer_or_broken_log(self):
+        s = session("")
+        http_server.ServerRates.attach(s)
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(collect(s, [1])[0], "")
+        self.assertIn("0 tokens sampled, n/a (stop)", log.getvalue())
+        with mock.patch.object(http_server, "eprint", side_effect=BrokenPipeError):
+            self.assertEqual(collect(s, [2])[1].finish_reason, "stop")
+
+
 class ServerTest(unittest.TestCase):
     def start(self, reply="hello", **k):
         self.sess = session(reply, **k)
@@ -1427,6 +1479,28 @@ class ServerTest(unittest.TestCase):
                 rc = cli.main(["serve", "-m", "x", "--port", str(self.srv.server_address[1])])
         self.assertEqual(rc, 2)
         self.assertIn("cannot listen", err.getvalue())
+
+    def test_verbose_rates_are_local_only(self):
+        self.start("private answer")
+        http_server.ServerRates.attach(self.sess)
+        for stream in (False, True):
+            status, body, _ = self.chat("secret question", stream=stream)
+            self.assertEqual(status, 200)
+            self.assertNotIn("[pp]", body)
+            self.assertNotIn("[tg]", body)
+        log = self.err.getvalue()
+        self.assertIn("[pp]", log)
+        self.assertIn("[tg]", log)
+        self.assertNotIn("private answer", log)
+        self.assertNotIn("secret question", log)
+
+    def test_serve_verbose_selection(self):
+        for flags, enabled in (([], False), (["-v"], True), (["-q", "-v"], False)):
+            s = session()
+            with (mock.patch.object(cli, "prepare", return_value=s), contextlib.redirect_stderr(io.StringIO()),
+                  mock.patch.object(http_server.Server, "serve_forever", side_effect=KeyboardInterrupt)):
+                self.assertEqual(cli.main(["serve", "-m", "x", "--port", "0", *flags]), 0)
+            self.assertEqual(s.rates is not None, enabled)
 
     def test_serve_command(self):
         self.assertEqual(args("serve", "-m", "x").host, "127.0.0.1")

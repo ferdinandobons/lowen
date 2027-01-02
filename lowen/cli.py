@@ -727,7 +727,7 @@ def cmd_serve(a):
 
 
 def _serve(a):
-    from .http_server import Server, Service
+    from .http_server import Server, Service, ServerRates
 
     try:
         srv = Server(a.host, a.port, a.quiet, api_key=a.api_key or os.environ.get("LOWEN_API_KEY"))  # before the slow load: a busy port fails at once
@@ -745,6 +745,8 @@ def _serve(a):
             s = prepare(a)
             s.defaults = sampling(a, s.defaults)
             s.think_default = think_of(a)
+            if a.verbose and not a.quiet:
+                ServerRates.attach(s)
             return s
         srv.service = Service(load)
         from lowen import jobs as J
@@ -833,7 +835,7 @@ def build_parser():
 
     quiet = argparse.ArgumentParser(add_help=False)
     quiet.add_argument("-q", "--quiet", action="store_true", help="no progress or statistics")
-    quiet.add_argument("-v", "--verbose", action="store_true", help="chat: show the settings, warnings and engine messages")
+    quiet.add_argument("-v", "--verbose", action="store_true", help="chat: show engine details. serve: log prompt and generation rates to stderr")
 
     text = argparse.ArgumentParser(add_help=False)
     text.add_argument("--system", help="system prompt")

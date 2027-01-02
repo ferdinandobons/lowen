@@ -1201,6 +1201,8 @@ class Result:
 class Session:
     """One engine + tokenizer. Not thread-safe: one generation at a time, always from the thread that loaded it."""
 
+    rates = None  # optional server diagnostics, never included in the output stream
+
     def __init__(self, eng, tok, max_ctx, eos, defaults=None, chunk=512, model_id="model", rewind=None, store=None):
         self.eng, self.tok, self.max_ctx, self.eos = eng, tok, max_ctx, set(eos)
         self.store = store if hasattr(eng, "save_prefix") else None  # long first messages kept on disk (promptstore.py)
@@ -1490,6 +1492,9 @@ class Session:
             # A normal disk boundary may split a chunk, so stop before that split.
             stop = min(cut - 1, saveb) if saveb and not aligned_system else cut - 1
             anchor = (stop // self.chunk) * self.chunk
+        rates = self.rates
+        if rates is not None:
+            rates.begin(len(ids), res.reused_tokens)
         prefill = self.eng.prefill
         if (not n and b is None and not self.parked and self.chunk == 4096 and self.max_ctx == 16384
                 and len(ids) >= 14000 and getattr(self.eng, "auto_long", False)):
@@ -1532,6 +1537,8 @@ class Session:
             # (the last layer's streams, outputs and expert buffers, ~0.36 GB at 4096 tokens) is not kept alive
             if PT_DROP_LOGITS:
                 h = None
+            if rates is not None:
+                rates.chunk(n, len(part))
             h = self._call(prefill, part)
             self.fed += part
             n += len(part)
@@ -1560,6 +1567,8 @@ class Session:
         self._call(self.eng.update_cache)
         t1 = time.perf_counter()
         res.ttft_s = t1 - t0
+        if rates is not None:
+            rates.first_token(t1)
         thinking = self.thinks(ids)
         rs = TextStream(self.tok)  # the thinking's text (no stop strings: they apply to the answer)
         first = True  # the answer's first piece: the blank line the model writes after </think> is dropped
@@ -1570,6 +1579,8 @@ class Session:
             res.completion_tokens += 1
             res.ids.append(tok)
             res.decode_s = time.perf_counter() - t1
+            if rates is not None:
+                rates.token(res.decode_s)
             if thinking and tok == self.think_ids[1]:  # end of the thinking
                 piece = rs.finish()
                 if piece:
@@ -1649,6 +1660,8 @@ class Session:
             yield "text", piece
         if ts.stopped:
             res.finish_reason = "stop"
+        if rates is not None:
+            rates.finish(res)
         yield "done", res
 
     def close(self):

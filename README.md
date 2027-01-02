@@ -265,6 +265,8 @@ After installation, exit any terminal chat with `/exit` or choose **End Chat & U
 lowen serve --model ~/models/Qwen4-35B-A3B-GSQ
 ```
 
+Add `-v` to see [prompt and generation speeds](docs/USAGE.md#server-speed) in the terminal while the server works. Add `-q` to suppress progress.
+
 `lowen serve` starts a server on your Mac only. It speaks the **OpenAI** API (chat and Responses) and the
 **Anthropic** API, with streaming and tool calling. See [app setup instructions](docs/USAGE.md#coding-agents).
 

@@ -187,6 +187,67 @@ def parse_chat(d, model_id, defaults, think_default=None):
                 if any(v is not None for v in sm.values()) else defaults)
 
 
+class ServerRates:
+    """One session, one active request. No prompt text, token buffers or timer thread."""
+    interval = 2.0
+    batch = 0
+
+    @classmethod
+    def attach(cls, session):
+        engine = getattr(session.eng, "e", None)
+        rates = session.rates = cls()
+        if isinstance(session.eng, g.MLXEngine) and engine.memprof is None:
+            # Reuse the existing router sync. A single 4096-token batch can take minutes.
+            rates.layers = engine.L
+            engine.memprof = rates.layer
+
+    def begin(self, total, reused):
+        self.total, self.reused = total, reused
+        self.done, self.batch = reused, 0
+        self.started = self.last = time.perf_counter()
+        self.samples = 0
+
+    def chunk(self, done, size):
+        self.done, self.batch = done, size
+        self._prompt(done, time.perf_counter())
+
+    def layer(self, event, index, **_):
+        if event == "sync" and self.batch and index:
+            # Only earlier layers have finished. Mark the within-batch speed as an estimate.
+            self._prompt(self.done + self.batch * index / self.layers, time.perf_counter(), estimate=True)
+
+    def _prompt(self, position, now, estimate=False, final=False):
+        if not final and (now - self.last < self.interval or position <= self.reused):
+            return
+        self.last = now
+        elapsed = now - self.started
+        count = position - self.reused
+        rate = f"{count / elapsed:.2f} tok/s" if elapsed > 0 else "n/a"
+        mark = "~" if estimate else ""
+        with contextlib.suppress(OSError):
+            eprint(f"[pp] {mark}{int(count)}/{self.total - self.reused} new tokens, "
+                   f"{self.reused} reused, {mark}{rate}")
+
+    def first_token(self, now):
+        self.batch = 0  # thinking wrap-up calls also use prefill
+        self._prompt(self.total, now, final=True)
+        self.last = 0.0
+
+    def token(self, elapsed):
+        self.samples += 1
+        if elapsed - self.last >= self.interval and self.samples > 1:
+            self._generation(elapsed)
+
+    def _generation(self, elapsed, reason=None):
+        self.last = elapsed
+        rate = f"{(self.samples - 1) / elapsed:.2f} tok/s" if self.samples > 1 and elapsed > 0 else "n/a"
+        with contextlib.suppress(OSError):
+            eprint(f"[tg] {self.samples} tokens sampled, {rate}" + (f" ({reason})" if reason else ""))
+
+    def finish(self, result):
+        self._generation(result.decode_s, result.finish_reason)
+
+
 class Service:
     """The session, plus: a lock (one generation at a time), and one worker thread that makes every engine call (the
     CPU kernel's OpenMP team belongs to the calling thread; HTTP threads come and go)."""
