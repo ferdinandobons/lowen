@@ -271,8 +271,8 @@ API's form, also while streaming. A call that does not parse is returned as text
 
 Run `lowen serve -v --model ~/models/Qwen4-35B-A3B-GSQ` to print rates to stderr. The server reports cumulative averages about every two seconds when progress is available and at each phase end. These lines contain only counters, timings and stop reasons. API responses stay the same. `-q` suppresses these lines even with `-v`.
 
-- **[pp]** shows new prompt tokens per second. Reused tokens are listed separately. On MLX, a `~` marks an estimate within a large batch based on the fraction of layers processed. The final rate uses actual new token counts and elapsed time from the end of prefix lookup through the first token selection.
-- **[tg]** shows generated tokens per second after the first token. The count includes the first token and thinking tokens, and excludes forced wrap-up text. With fewer than two sampled tokens, the rate is `n/a`. Slow streaming clients can affect elapsed time.
+- `[prefill]` shows how fast Lowen reads new prompt tokens. Reused tokens are listed separately. On MLX, a `~` marks an estimate within a large batch based on the fraction of layers processed. The final rate uses actual new token counts and elapsed time from the end of prefix lookup through the first token selection.
+- `[generation]` shows how fast Lowen produces tokens after the first one. The count includes the first token and thinking tokens, and excludes forced wrap-up text. With fewer than two sampled tokens, the rate is `n/a`. Slow streaming clients can affect elapsed time.
 
 ### Coding agents
 

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The source installer checks configuration and tokenizer files before fetching model weights. It retries missing or damaged files once. This fixes a case where `hf` silently omitted all JSON files ([#1](https://github.com/ferdinandobons/lowen/issues/1)).
-- `lowen serve -v` prints prompt processing and generation rates to stderr, with cached tokens counted separately. Use `-q` to suppress the progress lines.
+- `lowen serve -v` prints `[prefill]` and `[generation]` rates to stderr, with cached tokens counted separately. Use `-q` to suppress the progress lines.
 - GSQ startup checks the actual slot sizes against the cache budget before issuing expert reads.
 
 ## [v0.5.1](https://github.com/ferdinandobons/lowen/releases/tag/v0.5.1) · 2026-12-21

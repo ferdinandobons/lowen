@@ -1117,17 +1117,17 @@ class ServerRatesTest(unittest.TestCase):
             eng.e.memprof("sync", 10)
             self.assertEqual(log.getvalue(), "")
             eng.e.memprof("sync", 20)
-            self.assertIn("[pp] ~40/120 new tokens, 80 reused, ~20.00 tok/s", log.getvalue())
+            self.assertIn("[prefill] ~40/120 new tokens, 80 reused, ~20.00 tok/s", log.getvalue())
             s.rates.chunk(160, 40)
             s.rates.first_token(16)
-            eng.e.memprof("sync", 20)  # a thinking wrap-up cannot restart pp
+            eng.e.memprof("sync", 20)  # a thinking wrap-up cannot restart prefill
             for elapsed in (0, 0.5, 1, 1.5, 2):
                 s.rates.token(elapsed)
-            self.assertIn("[tg] 5 tokens sampled, 2.00 tok/s", log.getvalue())
+            self.assertIn("[generation] 5 tokens sampled, 2.00 tok/s", log.getvalue())
             s.rates.finish(g.Result(decode_s=2, completion_tokens=8, finish_reason="stop"))
-        self.assertIn("[pp] 120/120 new tokens, 80 reused, 20.00 tok/s", log.getvalue())
-        self.assertEqual(log.getvalue().count("[pp]"), 3)
-        self.assertEqual(log.getvalue().count("[tg]"), 2)
+        self.assertIn("[prefill] 120/120 new tokens, 80 reused, 20.00 tok/s", log.getvalue())
+        self.assertEqual(log.getvalue().count("[prefill]"), 3)
+        self.assertEqual(log.getvalue().count("[generation]"), 2)
         self.assertIn("5 tokens sampled, 2.00 tok/s (stop)", log.getvalue())
 
     def test_reuse_multibyte_and_request_reset(self):
@@ -1141,7 +1141,7 @@ class ServerRatesTest(unittest.TestCase):
             _, second = collect(s, prefix + [4, 5], max_tokens=1)
         self.assertEqual(second.reused_tokens, len(prefix))
         self.assertIn(f"2/2 new tokens, {len(prefix)} reused", log.getvalue())
-        self.assertIn("1 tokens sampled, n/a (length)", log.getvalue())
+        self.assertIn("[generation] 1 token sampled, n/a (length)", log.getvalue())
         self.assertNotIn("😀", log.getvalue())
 
     def test_no_answer_or_broken_log(self):
@@ -1486,11 +1486,11 @@ class ServerTest(unittest.TestCase):
         for stream in (False, True):
             status, body, _ = self.chat("secret question", stream=stream)
             self.assertEqual(status, 200)
-            self.assertNotIn("[pp]", body)
-            self.assertNotIn("[tg]", body)
+            self.assertNotIn("[prefill]", body)
+            self.assertNotIn("[generation]", body)
         log = self.err.getvalue()
-        self.assertIn("[pp]", log)
-        self.assertIn("[tg]", log)
+        self.assertIn("[prefill]", log)
+        self.assertIn("[generation]", log)
         self.assertNotIn("private answer", log)
         self.assertNotIn("secret question", log)
 

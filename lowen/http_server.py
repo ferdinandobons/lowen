@@ -225,7 +225,7 @@ class ServerRates:
         rate = f"{count / elapsed:.2f} tok/s" if elapsed > 0 else "n/a"
         mark = "~" if estimate else ""
         with contextlib.suppress(OSError):
-            eprint(f"[pp] {mark}{int(count)}/{self.total - self.reused} new tokens, "
+            eprint(f"[prefill] {mark}{int(count)}/{self.total - self.reused} new tokens, "
                    f"{self.reused} reused, {mark}{rate}")
 
     def first_token(self, now):
@@ -242,7 +242,8 @@ class ServerRates:
         self.last = elapsed
         rate = f"{(self.samples - 1) / elapsed:.2f} tok/s" if self.samples > 1 and elapsed > 0 else "n/a"
         with contextlib.suppress(OSError):
-            eprint(f"[tg] {self.samples} tokens sampled, {rate}" + (f" ({reason})" if reason else ""))
+            unit = "token" if self.samples == 1 else "tokens"
+            eprint(f"[generation] {self.samples} {unit} sampled, {rate}" + (f" ({reason})" if reason else ""))
 
     def finish(self, result):
         self._generation(result.decode_s, result.finish_reason)

@@ -835,7 +835,7 @@ def build_parser():
 
     quiet = argparse.ArgumentParser(add_help=False)
     quiet.add_argument("-q", "--quiet", action="store_true", help="no progress or statistics")
-    quiet.add_argument("-v", "--verbose", action="store_true", help="chat: show engine details. serve: log prompt and generation rates to stderr")
+    quiet.add_argument("-v", "--verbose", action="store_true", help="chat: show engine details. serve: log prefill and generation rates to stderr")
 
     text = argparse.ArgumentParser(add_help=False)
     text.add_argument("--system", help="system prompt")
