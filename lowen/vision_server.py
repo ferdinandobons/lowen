@@ -104,12 +104,18 @@ class Images:
         self.eyes = vision_memory.Eyes(self.mmproj, self.max_tokens, keep_tokens=self.max_images * self.max_tokens)
         sess.eng.enable_vision()
         sess.image_chunk = CHUNK
+        self.startup_room = _lendable(sess, self.room)
 
     def status(self):
         if self.problem:
             return f"⚠️  images: unavailable, they will be refused ({self.mmproj}: {self.problem})"
-        return (f"images: on, JPEG and PNG attached to the request, at most {self.max_images} of {self.max_bytes / 1e6:g} MB and "
-                f"{self.max_pixels / 1e6:g} million pixels, {self.min_tokens} to {self.max_tokens} tokens each")
+        status = (f"images: on, JPEG and PNG attached to the request, at most {self.max_images} of {self.max_bytes / 1e6:g} MB and "
+                  f"{self.max_pixels / 1e6:g} million pixels, {self.min_tokens} to {self.max_tokens} tokens each")
+        if self.startup_room < self.room:
+            status += (f"\nThe expert cache can free at most {self.startup_room / 1e6:g} MB of the requested "
+                       f"{self.room / 1e6:g} MB. Image requests may need extra RAM. "
+                       "Close unused apps if memory is tight.")
+        return status
 
     # ---- before the answer, in the request's own thread ----
     def take(self, body):
@@ -244,16 +250,24 @@ class Taken:
         req["messages"], req["images"] = messages, [self.pictures[i] for i in order]
 
 
+def _lendable(sess, room):
+    """Upper bound before checking which experts are still in use."""
+    e = getattr(sess.eng, "e", None)
+    if not room or e is None or sess.dirty or not e.exact_slots or not e.zc or e.slab is not None or e.live_memory is not None:
+        return 0
+    return min(room, max(0, e.budget - autoconfig.MIN_RAM_TIER_GB * 1e9))
+
+
 @contextmanager
 def lent(sess, room):
     """Yields give_back(). Meanwhile the expert cache is `room` bytes smaller, when the engine can change its size
     (the GSQ path) and nothing else does (live_memory). After a failure (dirty) the session resets the engine: not then."""
-    e = getattr(sess.eng, "e", None)
+    amount = _lendable(sess, room)
     full = None
-    if (room and e is not None and not sess.dirty and e.exact_slots and e.zc and e.slab is None and e.live_memory is None):
-        target = max(e.budget - room, autoconfig.MIN_RAM_TIER_GB * 1e9)
-        if target < e.budget:
-            full = e.budget, e.cache_gb
+    if amount:
+        e = sess.eng.e
+        target = e.budget - amount
+        full = e.budget, e.cache_gb
 
     def give_back():
         nonlocal full

@@ -45,9 +45,16 @@ You need an Apple Silicon Mac and the Qwen4-35B-A3B GSQ model set up as in [MAC_
   file paths are refused, and nothing is opened.
 - Images in user messages and tool results, up to 4 per conversation (`--max-images`), 12 MB and 16 million pixels each.
   A whole request is at most 32 MiB, as before: about 24 MB of images.
-- `--image-tokens` and `--image-min-tokens` set how finely an image is read. `--image-room-gb` sets how much expert cache is
-  lent while it is read.
+- `--image-tokens` and `--image-min-tokens` set how finely an image is read. `--image-room-gb` sets how much expert cache
+  Vision tries to release temporarily (300 MB by default).
 - The chat and the Mac app are not changed: this is for the server only.
+
+## Memory on smaller Macs
+
+The [startup minimum](USAGE.md#local-memory-planning) covers text. The expert cache keeps at least 500 MB.
+At that minimum it cannot release any memory for an image. With a 650 MB cache it can release up to 150 MB.
+The server warns at startup if the cache cannot provide the requested amount. Image requests can still run if
+enough RAM is available. The safe minimum for images on an 8 GB Mac has yet to be measured.
 
 ## Measured
 

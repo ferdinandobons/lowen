@@ -510,6 +510,30 @@ class Trouble(Case):
         [t.start() for t in ts], [t.join(60) for t in ts]
         self.assertEqual(got, want)
 
+    def test_image_room_at_the_expert_cache_floor(self):
+        s = toy.session(DIR)
+        self.addCleanup(s.close)
+        e = s.eng.e
+        for mb, available in ((500, 0), (650, 150), (800, 300), (1500, 300)):
+            with self.subTest(mb=mb), unittest.mock.patch.multiple(
+                    e, exact_slots=True, budget=mb * 1e6, zc=True, slab=None, live_memory=None), \
+                    unittest.mock.patch.object(e, "resize_expert_cache") as resize:
+                images = vision_server.Images(EYES, s)
+                self.assertIsNone(images.problem)
+                self.assertEqual(images.startup_room, available * 1e6)
+                if available < 300:
+                    self.assertIn(f"at most {available} MB of the requested 300 MB", images.status())
+                else:
+                    self.assertNotIn("extra RAM", images.status())
+                resize.assert_not_called()
+                with vision_server.lent(s, images.room):
+                    if available:
+                        resize.assert_called_once_with((mb - available) * 1e6)
+                if available:
+                    resize.assert_called_with(mb * 1e6)
+                else:
+                    resize.assert_not_called()
+
     def test_expert_room_is_lent_and_given_back(self):
         """resize_expert_cache is for the real model's experts (exact slots): here its calls are watched."""
         for failing in (False, True):
