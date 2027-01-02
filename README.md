@@ -23,7 +23,7 @@
 |---|---|---|---|
 | MacBook Air M2, 8 GB | About 4 GB | 5.3 tokens/s | 79.4% |
 
-> **Experimental.** We measured decode speed on a fixed code sequence with other apps closed. Chat speed varies with the prompt and available memory. All Mac results come from one M2 Air. See [measurements and limitations](#results-in-detail).
+> **Experimental.** We measured decode speed on a fixed code sequence with other apps closed. Chat speed varies with the prompt and available memory. See [M2 Air measurements and limitations](#results-in-detail) and [M4 Pro community benchmarks](#community-benchmarks).
 
 ## Install the Mac app
 
@@ -320,6 +320,17 @@ What to keep in mind:
   pre-registered MMLU limit was 0.5 points; we missed it by 0.1 points. llama.cpp's own build options move its score
   between 79.0 % and 80.0 %.
 
+### Community benchmarks
+
+[@jlacerte](https://github.com/jlacerte) ran `lowen benchmark` twice on an **M4 Pro with 24 GiB of RAM** using Lowen 0.5.1 and Qwen4-35B-A3B-GSQ. Both runs measured 64 tokens and reported 0 MB of swap-out.
+
+| Report | Expert cache | Decode speed | Time to first token | Peak MLX memory |
+|---|---:|---:|---:|---:|
+| [#3](https://github.com/ferdinandobons/lowen/issues/3) | 11.42 GB | 19.555 tokens/s | 0.669 s | 13.492 GB |
+| [#4](https://github.com/ferdinandobons/lowen/issues/4) | 2.55 GB | 14.369 tokens/s | 0.708 s | 4.592 GB |
+
+These short runs do not measure sustained speed over 10 minutes as the M2 Air tests above do. Peak MLX memory covers MLX allocations only.
+
 ## How it works
 
 Lowen is not a general engine with a small-memory mode. It is built for one machine, an 8 GB Apple Silicon Mac. We
@@ -365,8 +376,7 @@ tool calling. Setups for Claude Code, Codex CLI, OpenCode, Cline, Zed, Open WebU
 After the model download, local inference works offline. In interactive Qwen4 GSQ, the chosen search service receives queries and websites receive page requests automatically. External clients have their own network settings.
 
 **Which Macs are supported?**
-Apple Silicon Macs (M1 or newer). It is measured on a MacBook Air M2 with 8 GB; Macs with more memory can use it for a
-larger cache; we have not measured them yet. Intel Macs, Windows and Linux are not supported.
+Apple Silicon Macs (M1 or newer). We tested a MacBook Air M2 with 8 GB. Macs with more RAM can use a larger cache, as shown in the [M4 Pro results](#community-benchmarks). Intel Macs, Windows and Linux are not supported.
 
 **Will other models come?**
 Yes, that is the goal: big models on the Macs people already own. Qwen4-35B is the first.
