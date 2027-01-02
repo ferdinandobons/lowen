@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Qwen4 GSQ checks the same startup minimum on every supported Mac. Allow 3.47 GB available with automatic settings, including 500 MB of headroom. Larger fixed settings can raise the minimum. `lowen doctor --model PATH` reports how much RAM to free if needed.
 - The source installer checks configuration and tokenizer files before fetching model weights. It retries missing or damaged files once. This fixes a case where `hf` silently omitted all JSON files ([#1](https://github.com/ferdinandobons/lowen/issues/1)).
 - `lowen serve -v` prints `[prefill]` and `[generation]` rates to stderr, with cached tokens counted separately. Use `-q` to suppress the progress lines.
 - GSQ startup checks the actual slot sizes against the cache budget before issuing expert reads.

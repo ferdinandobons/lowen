@@ -68,7 +68,8 @@ class MemoryTests(unittest.TestCase):
             maximum = st["live_gb"][1]
             self.assertLessEqual(maximum, 1.5 if total == 8 else 12.1)
             self.assertGreaterEqual(maximum, st["cache_gb"])
-        self.assertNotIn("live_gb", plans.AdaptivePlanTests.plan(32, 4, ram_gb=1.5)[0])
+        self.assertIsNone(plans.AdaptivePlanTests.plan(32, 4, ram_gb=1.5)[0])
+        self.assertNotIn("live_gb", plans.AdaptivePlanTests.plan(32, 5, ram_gb=1.5)[0])
         limited = plans.AdaptivePlanTests.plan(32, 4, ram_budget_gb=3.5)[0]
         self.assertLessEqual(limited["live_gb"][1] - limited["cache_gb"], .011)
 

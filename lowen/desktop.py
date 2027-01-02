@@ -192,7 +192,7 @@ def run(bridge, *, search=False, files=False, provider=DEFAULT_SEARCH_PROVIDER):
         try:
             sess = cli.prepare(args)
         except MemoryShortfall as exc:
-            missing = max(1, round(1000 * (exc.needed - exc.available)))
+            missing = g.missing_ram_mb(exc.available, exc.needed)
             raise g.UserError(f"Free about {missing:,} MB of RAM and try again. "
                               f"{exc.available:.2f} GB available · {exc.needed:.2f} GB needed.") from None
         try:
