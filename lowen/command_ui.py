@@ -60,8 +60,7 @@ class Panel:
     def error(self, reason):
         if isinstance(reason, MemoryShortfall):
             free, need = reason.available, reason.needed
-            delta = need - free
-            amount = f"{max(1, round(delta * 1000)):,} MB" if delta < 1 else f"{delta:.2f} GB"
+            amount = f"{g.missing_ram_mb(free, need):,} MB"
             self.status("More memory needed", False)
             self.line(f"Free about {amount} more RAM to fit this model.", ui.BOLD)
             self.write()
@@ -108,6 +107,9 @@ class Panel:
             self.line(f"{device['ram_gib']} GiB unified memory", label="Installed")
         if not shortfall and ram.get("avail_gb") is not None:
             self.line(f"{ram['avail_gb']:.2f} GB", label="Available now")
+        if not shortfall and "minimum_ram_gb" in data:
+            self.line(f"{data['minimum_ram_gb']:.2f} GB for {data['minimum_context']:,} tokens "
+                      f"and a {data['minimum_cache_gb']:.2f} GB cache", label="Est. minimum")
         if model:
             self.line(model["id"], label="Model")
         elif data["ok"]:

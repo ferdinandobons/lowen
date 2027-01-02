@@ -64,7 +64,12 @@ def check(data):
     model = data.get("model") or {}
     lines = [("Ready" if data["ok"] else "Needs attention") if model else
              ("Mac supported" if data["ok"] else "Check your Mac")]
-    lines.append(f'{hardware.get("chip") or data["machine"]} · {data["hw"]["ram"]["avail_gb"]:.2f} GB available')
+    available = data["hw"]["ram"].get("avail_gb")
+    reading = f"{available:.2f} GB available" if available is not None else "Memory reading unavailable"
+    lines.append(f'{hardware.get("chip") or data["machine"]} · {reading}')
+    if "minimum_ram_gb" in data and "missing_ram_mb" not in data:
+        lines.append(f'Estimated minimum · {data["minimum_ram_gb"]:.2f} GB for {data["minimum_context"]:,} tokens '
+                     f'and a {data["minimum_cache_gb"]:.2f} GB cache')
     if settings:
         lines.append(f'Expert cache · {settings["cache_gb"]:.2f} GB' if "cache_gb" in settings else "Model supported")
         lines.append(f'Context · {settings["max_ctx"]:,} tokens')

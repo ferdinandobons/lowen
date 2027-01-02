@@ -67,7 +67,8 @@ class AdaptivePlanTests(unittest.TestCase):
                 self.plan(8.59, 4, ram_gb=value)
 
     def test_manual_limits(self):
-        self.assertEqual(self.plan(32, 4, ram_gb=2.5)[0]["cache_gb"], 2.5)
+        self.assertEqual(self.plan(32, 6, ram_gb=2.5)[0]["cache_gb"], 2.5)
+        self.assertIsNone(self.plan(32, 4, ram_gb=2.5)[0])
         for flag in ("budget_gb", "ram_budget_gb"):
             limited = self.plan(32, 24, **{flag: 3.5})[0]
             self.assertEqual(limited, self.plan(32, 4)[0])
@@ -82,7 +83,39 @@ class AdaptivePlanTests(unittest.TestCase):
             self.assertIsNone(st)
             self.assertFalse(plan["ok"])
             self.assertTrue(why)
-        self.assertTrue(self.plan(16, None, ram_gb=1.5)[1]["warnings"])
+        self.assertIsNone(self.plan(16, None, ram_gb=1.5)[0])
+
+    def test_minimum_tracks_model_context_and_requested_cache_in_bytes(self):
+        for flags, context, cache in (({}, 4096, 0.5), ({"ram_gb": 1.5}, 4096, 1.5),
+                                      ({"max_ctx": 16384}, 16384, 0.5),
+                                      ({"max_ctx": 8192, "ram_gb": 1}, 8192, 1),
+                                      ({"ram_gb": 32}, 4096, g.GSQ_SLOT_CAPACITY_GB)):
+            with self.subTest(flags=flags):
+                need = round(1.9 + .5 + context * 16000 / 1e9 + cache, 9)
+                st, pl, _, why = self.plan(32, need - 1e-9, **flags)
+                self.assertIsNone(st)
+                self.assertFalse(pl["ok"])
+                self.assertEqual(pl["shortfall"], (need - 1e-9, need))
+                self.assertIn("Free about 1 MB", why)
+                for available in (need, need + 0.01, 30):
+                    st, pl, _, why = self.plan(32, available, **flags)
+                    self.assertIsNone(why)
+                    self.assertEqual(pl["minimum_ram_gb"], need)
+                    self.assertEqual(pl["minimum_context"], context)
+                    self.assertEqual(pl["minimum_cache_gb"], cache)
+                    if available == need:
+                        self.assertEqual(st["max_ctx"], context)
+                        self.assertTrue(pl["warnings"])
+
+    def test_minimum_uses_actual_kv_dimensions_and_distinguishes_budget(self):
+        with patch.dict(MODEL["cfg"], num_key_value_heads=4):
+            st, pl, _, _ = self.plan(8.59, 2.97)
+            self.assertIsNone(st)
+            self.assertAlmostEqual(pl["minimum_ram_gb"], 2.9 + g.kv_gb(MODEL["cfg"], 4096, "mlx"))
+        st, pl, _, why = self.plan(8.59, 5, ram_budget_gb=2.8)
+        self.assertIsNone(st)
+        self.assertNotIn("shortfall", pl)
+        self.assertIn("budget", why)
 
     def test_doctor_and_startup_use_same_snapshot_policy(self):
         parser = cli.build_parser()

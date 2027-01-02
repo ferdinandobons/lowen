@@ -115,7 +115,7 @@ export LOWEN_MODEL="/path/to/model-folder"
 
 </details>
 
-**Your Mac, your available RAM.** When Qwen4 GSQ starts, Lowen checks how much memory is available right now. It can reduce the expert cache and the automatic context length to leave room for other apps. If even the smallest automatic plan exceeds the estimate, it explains what to do. The check works offline. Before reading experts from disk, Lowen checks their individual sizes against the cache budget.
+**Available RAM at startup.** Lowen checks how much memory the Mac can give Qwen4 GSQ before loading the weights. The smallest automatic configuration needs an estimated **2.97 GB available** for 4,096 tokens and a 500 MB expert cache. A fixed context or cache changes this minimum. If the plan cannot fit, Lowen reports how much RAM to free. Preview the estimate offline with `lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ`. Long prompts can use more memory.
 
 If you work with other apps open, you can try the [experimental adaptive expert cache](docs/USAGE.md#adaptive-expert-cache-on-mac-experimental). It can release cache memory during a session. The default still uses the startup plan.
 

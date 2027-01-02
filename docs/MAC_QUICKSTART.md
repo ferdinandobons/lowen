@@ -123,7 +123,7 @@ lowen --ram-budget-gb 8
 
 The first command checks the plan. The second starts chat. The budget covers estimated model memory,
 including the context and expert cache. Actual memory can vary. To set only the expert cache, use
-`lowen --ram-gb 4` instead. An available-memory warning reflects conditions at startup.
+`lowen --ram-gb 4` instead. The fixed cache counts toward the minimum RAM required to start.
 
 ## 4. Measure the speed yourself (optional)
 
@@ -157,7 +157,8 @@ Keep at least 3 GB free on the SSD. Close other heavy apps for more consistent r
 | `No model found` | Finish step 2 or specify an existing folder with `lowen --model /path/to/model-folder`. |
 | Setup stopped at the tokenizer or reported missing `config.json` | For guided setup, update the source checkout and rerun `sh scripts/install.sh model`. Keep the GGUF files and their range records. For manual setup, repeat the seven-file command in step 2 in the same model folder. |
 | Missing GGUF data | Check both paths in `gsq.json`. Resume the corresponding download in step 2, then repeat the model check. |
-| `no configuration fits` | Close memory-heavy apps and try again. |
+| `Not enough RAM` | Free the amount shown, or remove fixed `--ram-gb` and `--max-ctx` settings so Lowen can use a smaller configuration. Run `lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ` to check again. |
+| `no configuration fits` | Check the reported limit. A budget lower than the minimum needs a larger budget or smaller settings. |
 | Another session is active | Press Enter to cancel. Use `close PID` only if you can interrupt the other session and discard its unsaved chat. Running both with `keep` uses extra RAM. |
 
 For a diagnostic report, run `.venv/bin/lowen doctor --model ~/models/Qwen4-35B-A3B-GSQ --json` from the project folder. Review local paths before sharing it.

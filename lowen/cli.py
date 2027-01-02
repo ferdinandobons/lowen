@@ -206,6 +206,11 @@ def cmd_doctor(a):
             ok = ok and not m["problems"] and not m["unpacked"]
             if not m["problems"] and pf["engine"]:
                 out["settings"], pl, mi, out["reason"] = g.configure(hw, m, pf["engine"], options(a), a.disk_test)
+                if m.get("gsq") and "minimum_ram_gb" in (pl or {}):
+                    for field in ("minimum_ram_gb", "minimum_context", "minimum_cache_gb"):
+                        out[field] = pl[field]
+                    if pl.get("shortfall"):
+                        out["missing_ram_mb"] = g.missing_ram_mb(*pl["shortfall"])
                 out["warnings"] = (pl or {}).get("warnings", [])
                 ok = ok and out["settings"] is not None
                 if m.get("gsq") and a.disk_test:
@@ -231,7 +236,13 @@ def cmd_doctor(a):
         bandwidth = device.get("bandwidth_gbs")
         hint = f" · {bandwidth} GB/s rated memory bandwidth" if bandwidth else ""
         print(f"chip      {device['chip']}{hint}")
-    print(f"RAM       {r['avail_gb']:.1f} GB available of {r['total_gb']:.1f}")
+    if r.get("avail_gb") is None or r.get("total_gb") is None:
+        print("RAM       Current memory reading unavailable")
+    else:
+        print(f"RAM       {r['avail_gb']:.2f} GB available of {r['total_gb']:.2f}")
+    if "minimum_ram_gb" in out and "missing_ram_mb" not in out:
+        print(f"minimum   {out['minimum_ram_gb']:.2f} GB estimated for {out['minimum_context']:,} tokens "
+              f"and a {out['minimum_cache_gb']:.2f} GB expert cache")
     if "hardware" in out:
         from .hardware import startup_memory
         history = startup_memory(r)

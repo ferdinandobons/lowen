@@ -724,13 +724,13 @@ class Commands(Temp):
         self.assertEqual(plan["warnings"], [])
         for opt in (g.Options(ram_budget_gb=7), g.Options(ram_gb=2)):
             self.assertEqual(g.configure_gsq(hw, model, opt)[1]["warnings"], [])
-        self.assertIn("reduce --ram-gb", g.configure_gsq(hw, model, g.Options(ram_gb=8))[1]["warnings"][0])
+        self.assertIn("Omit --ram-gb", g.configure_gsq(hw, model, g.Options(ram_gb=8))[3])
         with_cap = g.configure_gsq(hw, model, g.Options(budget_gb=10, max_ctx=g.AUTO_CTX))
         self.assertEqual(with_cap[0]["cache_gb"], st["cache_gb"])
         over = g.Options(ram_gb=32)
         capped = g.Options(ram_gb=g.GSQ_SLOT_CAPACITY_GB)
-        self.assertEqual(g.configure_gsq(hw, model, over)[1]["warnings"],
-                         g.configure_gsq(hw, model, capped)[1]["warnings"])
+        self.assertEqual(g.configure_gsq(hw, model, over)[1]["shortfall"],
+                         g.configure_gsq(hw, model, capped)[1]["shortfall"])
         large = dict(ram=dict(total_gb=25.77, avail_gb=20))
         self.assertEqual(g.configure_gsq(large, model, g.Options())[0]["cache_gb"], 12.1)
         fixed = g.GSQ_SKELETON_GB + g.kv_gb(cfg, 65536, "mlx") + g.ac.RAM_OVERHEAD_GB
@@ -741,26 +741,62 @@ class Commands(Temp):
         self.assertTrue(g.configure_gsq(large, model, g.Options(max_ctx=65536, ram_gb=32,
                                                               budget_gb=fixed + 12.28))[1]["ok"])
         low = dict(ram=dict(total_gb=17.18, avail_gb=2))
-        warning, = g.configure_gsq(low, model, g.Options(ram_gb=0.5))[1]["warnings"]
-        self.assertNotIn("--ram-gb", warning)
+        refused = g.configure_gsq(low, model, g.Options(ram_gb=0.5))
+        self.assertIsNone(refused[0])
+        self.assertNotIn("--ram-gb", refused[3])
         same = dict(ram=dict(total_gb=17.18, avail_gb=14.128))
         self.assertFalse(g.configure_gsq(same, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
-        # Explicit cache requests are honored, so the warning must reach the CLI.
+        # A fixed expert cache still has to fit, even in quiet mode.
         pf = dict(engine="mlx", status="tested", problems=[], notes=[])
         with (mock.patch.object(g, "probe_hw", return_value=hw),
               mock.patch.object(g, "check_platform", return_value=pf),
               mock.patch.object(g, "check_model", return_value=model),
-              mock.patch.object(g, "load", side_effect=g.UserError("stop before load")),
+              mock.patch.object(g, "load", side_effect=AssertionError) as load,
               mock.patch.object(g, "ENGINE_LOG", False)):
             for flags in ([], ["--verbose"], ["--quiet"]):
-                buf = io.StringIO()
-                with contextlib.redirect_stderr(buf), self.assertRaisesRegex(g.UserError, "stop before load"):
+                with self.assertRaisesRegex(g.UserError, "Not enough RAM.*Omit --ram-gb"):
                     cli.prepare(args("-m", "test", "--offline", "--ram-gb", "8", *flags))
-                err = buf.getvalue()
-                self.assertEqual(err.count("At full context"), int("--quiet" not in flags))
+            load.assert_not_called()
         hw["ram"]["total_gb"] = 8.59
         hw["ram"]["avail_gb"] = 3
         self.assertTrue(g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
+
+    def test_gsq_minimum_in_doctor_and_plain_chat(self):
+        from lowen import desktop_tools
+        from tests.test_adaptive_plan import MODEL
+        model = dict(MODEL, id="test", problems=[], unpacked=None)
+        hw = fake_hw()
+        hw["ram"].update(total_gb=8.59, avail_gb=1.97)
+        pf = dict(engine="mlx", status="tested", problems=[], notes=[])
+        with (mock.patch.dict("os.environ", LOWEN_HOME=str(self.d)),
+              mock.patch.object(g, "probe_hw", return_value=hw),
+              mock.patch.object(g, "check_platform", return_value=pf),
+              mock.patch.object(g, "check_model", return_value=model),
+              mock.patch.object(g.ac, "RAM_OVERHEAD_GB", .5),
+              mock.patch.object(g, "load", side_effect=AssertionError) as load):
+            for available, code in ((1.97, 1), (2.97, 0), (4.7, 0), (None, 1)):
+                hw["ram"]["avail_gb"] = available
+                rc, out, _ = self.main("doctor", "-m", "test", "--json")
+                self.assertEqual(rc, code)
+                data = json.loads(out)
+                self.assertEqual(data["minimum_ram_gb"], 2.965536)
+                self.assertEqual((data["minimum_context"], data["minimum_cache_gb"]), (4096, 0.5))
+                self.assertEqual(data.get("missing_ram_mb"), 996 if available == 1.97 else None)
+                rc, plain, _ = self.main("doctor", "-m", "test")
+                self.assertEqual(rc, code)
+                for text in (plain, desktop_tools.check(data)):
+                    self.assertIn("2.97 GB", text)
+                    if available == 1.97:
+                        self.assertIn("Free about 996 MB", text)
+                    if available is None:
+                        self.assertIn("Could not measure", text)
+            hw["ram"]["avail_gb"] = 1.97
+            for command in ([], ["run", "hello"]):
+                rc, _, err = self.main(*command, "--model", "test", "--quiet")
+                self.assertEqual(rc, 2, err)
+                self.assertIn("1.97 GB available, 2.97 GB estimated minimum", err)
+                self.assertIn("Free about 996 MB", err)
+            load.assert_not_called()
 
     def test_verbose_commands(self):
         rc, out, err = self.chat(session("hello"), "/thinking off", "/thinking show", "/stats", "/help", "hi")

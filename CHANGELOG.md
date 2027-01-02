@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Qwen4 GSQ checks the estimated minimum available RAM before loading, including fixed cache and context sizes. `lowen doctor --model PATH` reports the minimum and how much RAM to free if needed.
 - The source installer checks configuration and tokenizer files before fetching model weights. It retries missing or damaged files once. This fixes a case where `hf` silently omitted all JSON files ([#1](https://github.com/ferdinandobons/lowen/issues/1)).
 - `lowen serve -v` prints `[prefill]` and `[generation]` rates to stderr, with cached tokens counted separately. Use `-q` to suppress the progress lines.
 - GSQ startup checks the actual slot sizes against the cache budget before issuing expert reads.
