@@ -1,6 +1,6 @@
 """The bytes a server sends for a list of requests, on the toy model, with any commit's lowen on PYTHONPATH:
 
-    python tests/vision_wire.py <checkpoint directory> <out.json> [eyes file]
+    python tests/vision_wire.py <checkpoint directory> <out.json> [vision file]
 
 For tests/test_vision_serve.py. Identifiers and the clock are fixed; everything else is as sent, headers included."""
 import base64
@@ -86,6 +86,10 @@ def main(model, out, eyes=None):
         wire[name] = got.decode("latin-1")
     srv.shutdown()
     srv.service.close()
+    if not eyes:
+        loaded = sorted(name for name in sys.modules if name.startswith("lowen.vision"))
+        if loaded:
+            raise AssertionError(f"text-only server imported {loaded}")
     Path(out).write_text(json.dumps(wire | {"lowen": lowen.__file__, "seen by the model": seen}))
 
 

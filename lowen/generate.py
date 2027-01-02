@@ -712,7 +712,7 @@ class MLXEngine:
     """lowen.fast_mlx.MacEngine (Apple Silicon) behind the methods Session uses: same expert file, cache policy,
     skip rule and substitutes as the PC engine (lowen/core)."""
     prefill_chunk = 4096  # A1: Session feeds the prompt in calls this long; StreamMoE takes T > 1 layer by layer (E84)
-    image_token_id = None  # of a model that reads images
+    image_token_id = None  # active only after enable_vision()
     image = None  # the vision_prompt.ImagePrompt of the request being answered, given to the engine at every call
     image_reuse = os.environ.get("LOWEN_IMAGE_REUSE", "1") != "0"  # lowen/vision_memory.py; off: every image is read again
 
@@ -723,7 +723,6 @@ class MLXEngine:
             kw = dict(prefetch_history=prefetch_history, gguf=gsq["gguf"], ngram_gguf=gsq["ngram_gguf"], dense_gguf=True, skeleton=True, exact_slots=True)
         self.e = MacEngine(path, cache_gb=cache_gb, skip_tau=skip_tau, sub_ranks=sub_ranks, prefill_tau=prefill_tau,
                            profile=profile, tokenizer=tokenizer, log=lambda m: ENGINE_LOG and print(m, file=sys.stderr), **kw)
-        self.image_token_id = getattr(self.e, "image_token_id", None)
         self.prefix_checkpoint = bool(os.environ.get("PT_PREFIX_CHECKPOINT") == "1" and gsq
                                       and not (skip_tau or sub_ranks or prefill_tau)
                                       and self.e.model_type == "qwen4_moe")
@@ -749,8 +748,12 @@ class MLXEngine:
         self.e.reset_all()
         self.reset()
 
-    def _image(self):
-        return {} if self.image is None else dict(image=self.image)
+    def enable_vision(self):
+        """Opt in once at startup. A multimodal checkpoint alone is still a text session."""
+        pad = self.e.config.get("image_token_id") if self.e.model_type == "qwen4_moe" else None
+        if pad is None:
+            raise ValueError("this model does not read images")
+        self.image_token_id = self.e.image_token_id = pad
 
     def _text_only(self, what, ids=()):
         """These ways compare tokens or count positions in a line: never with an image (lowen/vision_prompt.py)."""
@@ -764,7 +767,9 @@ class MLXEngine:
         if PT_CLEAR_CHUNK:  # M-RAM6 2: the allocator's cached buffers go back to the OS between prompt chunks
             import mlx.core as mx
             mx.clear_cache()
-        return self.e.forward(list(ids), self.cache, decoding=False, **self._image())
+        if self.image is None:
+            return self.e.forward(list(ids), self.cache, decoding=False)
+        return self.e.forward(list(ids), self.cache, decoding=False, image=self.image)
 
     def can_pair(self):
         """Only fresh, exact, fixed-budget sessions with ordinary eviction."""
@@ -830,7 +835,9 @@ class MLXEngine:
             eng.prompt_budget, eng.prompt_trim, eng.auto_packed = old
 
     def step(self, tok):
-        return self.e.forward([int(tok)], self.cache, decoding=True, **self._image())
+        if self.image is None:
+            return self.e.forward([int(tok)], self.cache, decoding=True)
+        return self.e.forward([int(tok)], self.cache, decoding=True, image=self.image)
 
     def logits(self, h):
         import mlx.core as mx
@@ -1334,7 +1341,8 @@ class Session:
         earlier thinking), and then nothing could be reused. The model keeps what it generated, its thinking
         included. None if the chat template does not simply append turns, or if a text conversation (not images) holds an
         image token, which the model can write itself: encoded again, it is ordinary text."""
-        if not images and getattr(self.eng, "image_token_id", None) in history:
+        pad = getattr(self.eng, "image_token_id", None)
+        if not images and pad is not None and pad in history:
             return None
         if think not in self._sep:
             # probe: [user a, assistant b] must be a prefix of [user a, assistant b, user c], and b must end with an
@@ -1477,7 +1485,8 @@ class Session:
             if self.image_run is not None:  # an image request left open: it ends here
                 from lowen import vision_prompt
                 vision_prompt.end(self)
-            if getattr(self.eng, "image_token_id", None) in ids:
+            pad = getattr(self.eng, "image_token_id", None)
+            if pad is not None and pad in ids:
                 raise UserError("the prompt holds image tokens without an image")
         # what this prompt is compared by, and whether it may use and leave states
         keys, keeps = (ids, True) if image is None else (image.keys, self.image_run.keeps)

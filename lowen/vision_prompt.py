@@ -1,6 +1,6 @@
 """Prompts with images on the ordinary generation path: Session.stream(ids, image=ImagePrompt(...)) -> MLXEngine ->
-MacEngine.forward. The hooks in generate.py and fast_mlx.py are short; what they do is here. Without an image none of
-this runs, except the checks that refuse an image token which comes without its vectors.
+MacEngine.forward. A text-only server leaves this module unloaded. Once --vision is active, even text requests
+check for missing image vectors and for images left in a reused cache.
 
     ids = sess.encode(messages, "off", grids=[(1, 46, 62)])          # an image part per grid; patches, as image_grid_thw
     image = ImagePrompt(ids, [(1, 46, 62)], vectors, sess.eng.image_token_id)     # vectors [image tokens, model width]

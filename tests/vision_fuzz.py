@@ -78,6 +78,7 @@ class Suite:
     def open(self, store=True):
         s = toy.session(self.dir, self.chunk, self.budget,
                         store=promptstore.PromptStore(self.store_dir.name, "essai", spare_gb=0) if store else None)
+        s.eng.enable_vision()
         if store:  # only the session under test
             unpark, restore = s.eng.unpark, s.eng.restore
             s.eng.unpark = lambda c: (self.count.update(["unparked"]), unpark(c))[1]

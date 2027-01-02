@@ -71,6 +71,7 @@ class Case(unittest.TestCase):
 
     def open(self, *a, **kw):
         s = toy.session(DIR, *a, **kw)
+        s.eng.enable_vision()
         s.eng.image_reuse = self.reuse
         self.addCleanup(s.close)
         return s

@@ -94,7 +94,7 @@ class Images:
         import PIL.Image  # noqa: F401
         from . import vision, vision_memory
         vision._check_cap(self.max_tokens)
-        if getattr(sess.eng, "image_token_id", None) is None:
+        if not hasattr(sess.eng, "enable_vision") or sess.eng.e.model_type != "qwen4_moe":
             raise ValueError("this model does not read images")
         f = vision.EyesFile(self.mmproj)
         f.close()
@@ -102,6 +102,7 @@ class Images:
         if f.out_dim != width:
             raise ValueError(f"the vision file requires a model of width {f.out_dim}, this one has {width}")
         self.eyes = vision_memory.Eyes(self.mmproj, self.max_tokens, keep_tokens=self.max_images * self.max_tokens)
+        sess.eng.enable_vision()
         sess.image_chunk = CHUNK
 
     def status(self):

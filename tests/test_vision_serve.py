@@ -139,6 +139,7 @@ class Accepted(Case):
     def direct(self, question, *files, hot=True, min_tokens=384, max_tokens=1024):
         s = toy.session(DIR)
         self.addCleanup(s.close)
+        s.eng.enable_vision()
         seen = [vision.read_image(f, EYES, max_tokens, min_tokens) for f in files]
         from lowen.vision_prompt import ImagePrompt
         ids = s.encode([dict(role="user", content=[dict(type="image")] * len(files) + [dict(type="text", text=question)])],
@@ -629,6 +630,45 @@ class Trouble(Case):
 
 class SwitchOff(Case):
     """Without --vision: the bytes on the wire are those of the commits before. With it and no image: too."""
+
+    def test_text_only_never_scans_for_image_tokens_or_image_state(self):
+        from lowen import vision_prompt
+
+        class TextIds(list):
+            def __contains__(self, value):
+                if value in (None, toy.IMG):
+                    raise AssertionError("image token scan in a text-only session")
+                return super().__contains__(value)
+
+        s = toy.session(DIR)
+        self.addCleanup(s.close)
+        self.assertEqual(s.eng.e.config["image_token_id"], toy.IMG)
+        self.assertIsNone(s.eng.image_token_id)
+        self.assertIsNone(s.eng.e.image_token_id)
+        with (unittest.mock.patch.object(vision_prompt, "model_args", side_effect=AssertionError),
+              unittest.mock.patch.object(vision_prompt, "prompt_ids", side_effect=AssertionError),
+              unittest.mock.patch.object(vision_memory, "holds_image", side_effect=AssertionError)):
+            ids = TextIds(s.encode(toy.user("Explain <|image_pad|>."), "off"))
+            self.assertIn(toy.IMG, list(ids))
+            s.next_turn(ids, "More", "off")
+            _, scores = toy.run(s, ids, 4)
+            self.assertGreater(len(scores), 1)
+
+    def test_only_a_valid_projector_enables_cache_checks(self):
+        from lowen import vision_prompt
+        s = toy.session(DIR)
+        self.addCleanup(s.close)
+        bad = vision_server.Images(DIR / "missing.gguf", s)
+        self.assertIsNotNone(bad.problem)
+        self.assertIsNone(s.eng.image_token_id)
+        self.assertIsNone(s.eng.e.image_token_id)
+        ready = vision_server.Images(EYES, s)
+        self.assertIsNone(ready.problem)
+        self.assertEqual(s.eng.image_token_id, toy.IMG)
+        self.assertEqual(s.eng.e.image_token_id, toy.IMG)
+        with unittest.mock.patch.object(vision_prompt, "model_args", wraps=vision_prompt.model_args) as check:
+            toy.run(s, s.encode(toy.user("Text only"), "off"), 4)
+            self.assertGreater(check.call_count, 1)
 
     def record(self, lowen, *args):
         out = Path(_tmp.name) / f"wire-{time.monotonic_ns()}.json"

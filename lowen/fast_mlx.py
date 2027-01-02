@@ -28,7 +28,7 @@ import mlx.nn as nn
 import numpy as np
 from concurrent.futures import CancelledError
 
-from lowen import autoconfig, gguf_index, vision_prompt
+from lowen import autoconfig, gguf_index
 from lowen.core import demand, policy, slot_distance
 from lowen.core.blobio import BlobFile, read_expert
 from lowen.core.lfu import LfuScores
@@ -251,8 +251,7 @@ class MacEngine:
             mx.eval(self.model.parameters())
         self.resident_gb = sum(v.nbytes for _, v in _leaves(self.model.parameters())) / 1e9
         self.k = self.blocks[0].top_k
-        # lowen/vision_prompt.py; None: this model does not read images
-        self.image_token_id = self.config.get("image_token_id") if self.model_type == "qwen4_moe" else None
+        self.image_token_id = None  # set by MLXEngine.enable_vision after the projector is ready
         self.skip_tau, self.prefill_tau, self.sub_ranks, self.do_prefetch = skip_tau, prefill_tau, sub_ranks, prefetch
         self.prefetch_tau = prefetch_tau  # M5: prefetch only guesses with router weight >= this
         self.prefetch_history = None
@@ -907,8 +906,16 @@ class MacEngine:
         self.decoding = decoding
         self.phase = "decode" if decoding else "prefill"
         self._call_tokens = len(ids)
-        extra = vision_prompt.model_args(self, ids, cache, image)
+        extra = None
+        if image is not None or getattr(self, "image_token_id", None) is not None:
+            from lowen import vision_prompt
+            # Keep checking text calls on a vision server. Its cache can hold an earlier image.
+            extra = vision_prompt.model_args(self, ids, cache, image)
         if self.model_type == "qwen4_moe":  # the head on the last position only (C1: a 400 MB Q6_K kernel pass and
+            run_model = self.model.model
+            if extra:
+                from functools import partial
+                run_model = partial(run_model, **extra)
             if not decoding and len(ids) >= 512 and self.prompt_budget is not None:
                 saved = self.budget
                 self.budget = min(saved, self.prompt_budget)
@@ -916,14 +923,14 @@ class MacEngine:
                 try:
                     if self.prompt_trim:
                         self._trim_prompt_cache()
-                    h = self.model.model(mx.array([ids]), cache=cache, **extra)
+                    h = run_model(mx.array([ids]), cache=cache)
                 finally:
                     self.budget = saved
             elif not decoding and _small_prefill(self, len(ids)) and not os.getenv("PT_ALLOC_GB"):
                 with _limit_gguf_buffers():
-                    h = self.model.model(mx.array([ids]), cache=cache, **extra)
+                    h = run_model(mx.array([ids]), cache=cache)
             else:
-                h = self.model.model(mx.array([ids]), cache=cache, **extra)
+                h = run_model(mx.array([ids]), cache=cache)
             return self.model.lm_head(h[:, -1:])[0, -1]
         logits = self.model(mx.array([ids]), cache=cache)
         return logits[0, -1]
