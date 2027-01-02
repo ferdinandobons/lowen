@@ -106,8 +106,10 @@ class Rotary:
         axis = np.zeros(half, np.int64)  # the axis each frequency follows
         for a in (1, 2):
             axis[a:section[a] * 3:3] = a
-        inv_freq = 1.0 / (theta ** (mx.arange(0, 2 * half, 2).astype(mx.float32) / (2 * half)))
-        angles = mx.array(positions[axis].T.astype(np.float32)) * inv_freq  # [tokens, half]
+        # The positions are already on the host. A rounded reciprocal can lose
+        # precision when multiplied by a long offset. Round only the final angles.
+        inv_freq = theta ** (-np.arange(half, dtype=np.float64) / half)
+        angles = mx.array((positions[axis].T * inv_freq).astype(np.float32))
         self.start, self.stop = start, start + positions.shape[1]
         self.cos, self.sin = mx.cos(angles), mx.sin(angles)
 

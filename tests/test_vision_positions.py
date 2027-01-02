@@ -152,15 +152,24 @@ class TextUnchanged(unittest.TestCase):
         """Plain text through the image path is the old result up to rounding, also far in a long context."""
         args = q4.TextArgs.from_dict(TEXT)
         rope = nn.RoPE(32, base=args.rope_theta)
-        x = mx.random.normal((1, 2, 40, 64))
-        # relative; both compute angles in fp32, so the gap grows with the position (measured: 2e-7, 4e-5, 1.5e-3, and
-        # the image path is the nearer to the fp64 result)
+        x = mx.random.normal((1, 2, 40, 64), key=mx.random.key(42))
+        # The two implementations round at different points. The existing relative
+        # error bounds also apply to long positions.
         for first, tol in ((0, 1e-6), (5000, 1e-4), (200_000, 5e-3)):
             n = first + 40
             line = vp.ImagePositions(np.tile(np.arange(n), (3, 1)), 0, np.zeros(n, bool), IMG)
             got = line.rotary(args, first, n)(x, first)
             old = rope(x, offset=first)
             self.assertLess((mx.linalg.norm(got - old) / mx.linalg.norm(old)).item(), tol)
+
+    def test_long_image_angles_round_once(self):
+        # Use the real three-axis frequency layout, including unequal positions.
+        positions = np.arange(200_000, 200_040)[None, :] + np.array([[0], [17], [23]])
+        rot = vp.Rotary(positions, 200_000, 256, 0.25, 10_000_000., (11, 11, 10))
+        reference = np.array([[positions[k % 3, i] / (10_000_000. ** (k / 32))
+                               for k in range(32)] for i in range(40)], dtype=np.float32)
+        np.testing.assert_allclose(np.array(rot.cos), np.cos(reference), atol=2e-6, rtol=0)
+        np.testing.assert_allclose(np.array(rot.sin), np.sin(reference), atol=2e-6, rtol=0)
 
     def test_refusals(self):
         """What would be read wrong without a sign is refused."""
