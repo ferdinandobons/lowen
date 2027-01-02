@@ -759,7 +759,7 @@ class Commands(Temp):
             load.assert_not_called()
         hw["ram"]["total_gb"] = 8.59
         hw["ram"]["avail_gb"] = 3
-        self.assertTrue(g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))[1]["warnings"])
+        self.assertIsNone(g.configure_gsq(hw, model, g.Options(max_ctx=g.AUTO_CTX))[0])
 
     def test_gsq_minimum_in_doctor_and_plain_chat(self):
         from lowen import desktop_tools
@@ -774,28 +774,29 @@ class Commands(Temp):
               mock.patch.object(g, "check_model", return_value=model),
               mock.patch.object(g.ac, "RAM_OVERHEAD_GB", .5),
               mock.patch.object(g, "load", side_effect=AssertionError) as load):
-            for available, code in ((1.97, 1), (2.97, 0), (4.7, 0), (None, 1)):
+            for available, code in ((1.97, 1), (3.47, 0), (4.7, 0), (None, 1)):
                 hw["ram"]["avail_gb"] = available
                 rc, out, _ = self.main("doctor", "-m", "test", "--json")
                 self.assertEqual(rc, code)
                 data = json.loads(out)
-                self.assertEqual(data["minimum_ram_gb"], 2.965536)
+                self.assertEqual(data["minimum_ram_gb"], 3.465536)
+                self.assertEqual(data["ram_reserve_gb"], .5)
                 self.assertEqual((data["minimum_context"], data["minimum_cache_gb"]), (4096, 0.5))
-                self.assertEqual(data.get("missing_ram_mb"), 996 if available == 1.97 else None)
+                self.assertEqual(data.get("missing_ram_mb"), 1496 if available == 1.97 else None)
                 rc, plain, _ = self.main("doctor", "-m", "test")
                 self.assertEqual(rc, code)
                 for text in (plain, desktop_tools.check(data)):
-                    self.assertIn("2.97 GB", text)
+                    self.assertIn("3.47 GB", text)
                     if available == 1.97:
-                        self.assertIn("Free about 996 MB", text)
+                        self.assertIn("Free about 1,496 MB", text)
                     if available is None:
                         self.assertIn("Could not measure", text)
             hw["ram"]["avail_gb"] = 1.97
             for command in ([], ["run", "hello"]):
                 rc, _, err = self.main(*command, "--model", "test", "--quiet")
                 self.assertEqual(rc, 2, err)
-                self.assertIn("1.97 GB available, 2.97 GB estimated minimum", err)
-                self.assertIn("Free about 996 MB", err)
+                self.assertIn("1.97 GB available, 3.47 GB estimated minimum", err)
+                self.assertIn("Free about 1,496 MB", err)
             load.assert_not_called()
 
     def test_verbose_commands(self):

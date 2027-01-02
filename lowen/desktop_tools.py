@@ -69,7 +69,7 @@ def check(data):
     lines.append(f'{hardware.get("chip") or data["machine"]} · {reading}')
     if "minimum_ram_gb" in data and "missing_ram_mb" not in data:
         lines.append(f'Estimated minimum · {data["minimum_ram_gb"]:.2f} GB for {data["minimum_context"]:,} tokens '
-                     f'and a {data["minimum_cache_gb"]:.2f} GB cache')
+                     f'with a {data["minimum_cache_gb"]:.2f} GB cache and {data["ram_reserve_gb"]:.2f} GB of headroom')
     if settings:
         lines.append(f'Expert cache · {settings["cache_gb"]:.2f} GB' if "cache_gb" in settings else "Model supported")
         lines.append(f'Context · {settings["max_ctx"]:,} tokens')

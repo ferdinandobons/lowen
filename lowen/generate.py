@@ -532,7 +532,7 @@ GSQ_AUTO_CACHE_GB = 12.1  # keep the existing automatic cache ceiling
 # IQ3_XXS payload plus fast_mlx._slot_bytes alignment allowance for all 40 x 256 experts.
 GSQ_SLOT_CAPACITY_GB = (12_108_955_648 + 40 * 256 * 16_384) / 1e9
 GSQ_FREE_GB = 6.5  # installed-memory ceiling, before checking current availability
-GSQ_HEADROOM_GB = 0.5  # initial estimate for other apps beyond model, full KV and MLX overhead
+GSQ_HEADROOM_GB = 0.5  # required at startup beyond model, full KV and MLX overhead
 GSQ_AUTO_MIN_CTX = 4096
 
 
@@ -572,29 +572,36 @@ def configure_gsq(hw, m, o):
 
     # Only automatic settings can shrink. An explicit cache cannot exceed the
     # payload of all expert slots. Never count swap as available memory.
-    min_ctx = min(ctx, GSQ_AUTO_MIN_CTX) if o.max_ctx == AUTO_CTX else ctx
+    baseline_ctx = min(top, GSQ_AUTO_MIN_CTX)
+    min_ctx = min(ctx, baseline_ctx) if o.max_ctx == AUTO_CTX else ctx
     minimum = ac.MIN_RAM_TIER_GB if o.ram_gb is None else min(o.ram_gb, GSQ_SLOT_CAPACITY_GB)
     min_kv = kv_gb(cfg, min_ctx, "mlx")
-    needed = round(base + min_kv + minimum, 9)
-    floor = dict(minimum_ram_gb=needed, minimum_context=min_ctx, minimum_cache_gb=minimum)
+    # A model budget covers only the engine. Every Mac must also have room
+    # for the same basic chat and system reserve, even with a shorter context.
+    engine_min = round(base + min_kv + minimum, 9)
+    baseline = base + kv_gb(cfg, baseline_ctx, "mlx") + ac.MIN_RAM_TIER_GB
+    needed = round(max(baseline, engine_min) + GSQ_HEADROOM_GB, 9)
+    floor = dict(minimum_ram_gb=needed, minimum_context=min_ctx, minimum_cache_gb=minimum,
+                 ram_reserve_gb=GSQ_HEADROOM_GB)
     if not valid:
         return fail("Could not measure available RAM. Retry in a regular macOS terminal.", **floor)
-    if needed > cap + 1e-6:
+    if engine_min > cap + 1e-6:
         if o.ram_gb is not None:
             check_budgets(o, bmi, "mlx", 0.0, o.ram_gb, min_kv)
-        return fail(f"The GSQ model needs {needed:.2f} GB including {min_ctx} tokens of context and "
+        return fail(f"The GSQ model needs {engine_min:.2f} GB including {min_ctx} tokens of context and "
                     f"the smallest expert cache, more than the budget of {cap:g} GB.", **floor)
     if needed > available:
         missing = missing_ram_mb(available, needed)
         hint = " Omit --ram-gb to allow a smaller cache." if minimum > ac.MIN_RAM_TIER_GB else ""
         return fail(f"Not enough RAM. {available:.2f} GB available, {needed:.2f} GB estimated minimum "
-                    f"for {min_ctx:,} tokens and a {minimum:.2f} GB expert cache. "
+                    f"for {min_ctx:,} tokens, a {minimum:.2f} GB expert cache and "
+                    f"{GSQ_HEADROOM_GB:.2f} GB of headroom. "
                     f"Free about {missing:,} MB and try again.{hint}", shortfall=(available, needed), **floor)
 
     warnings = []
-    limit = min(cap, available - GSQ_HEADROOM_GB)
+    limit = min(cap, round(available - GSQ_HEADROOM_GB, 9))
     initial_ctx = ctx
-    while ctx > min_ctx and base + kv_gb(cfg, ctx, "mlx") + minimum > limit:
+    while ctx > min_ctx and round(base + kv_gb(cfg, ctx, "mlx") + minimum, 9) > limit:
         ctx = max(min_ctx, ctx // 2)
     if ctx < initial_ctx:
         warnings.append(f"Reduced automatic context to {ctx} tokens to save memory.")
@@ -618,9 +625,6 @@ def configure_gsq(hw, m, o):
         # even if the machine becomes completely idle after loading.
         maximum = max(cache, min(ceiling, cap - fixed))
         st["live_gb"] = (total, maximum, GSQ_HEADROOM_GB + kv)
-    estimate = fixed + min(cache, GSQ_SLOT_CAPACITY_GB)
-    if estimate > available - GSQ_HEADROOM_GB + 1e-6:
-        warnings.append("This plan leaves little free memory. Close other apps if the Mac slows down.")
     pl = dict(ok=True, warnings=warnings, ram_gb=cache, **floor)
     mi = dict(resident_gb=GSQ_SKELETON_GB, kv_gb=round(kv, 2))
     return st, pl, mi, None

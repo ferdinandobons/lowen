@@ -109,7 +109,8 @@ class Panel:
             self.line(f"{ram['avail_gb']:.2f} GB", label="Available now")
         if not shortfall and "minimum_ram_gb" in data:
             self.line(f"{data['minimum_ram_gb']:.2f} GB for {data['minimum_context']:,} tokens "
-                      f"and a {data['minimum_cache_gb']:.2f} GB cache", label="Est. minimum")
+                      f"with a {data['minimum_cache_gb']:.2f} GB cache and {data['ram_reserve_gb']:.2f} GB of headroom",
+                      label="Est. minimum")
         if model:
             self.line(model["id"], label="Model")
         elif data["ok"]:

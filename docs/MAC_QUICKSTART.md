@@ -111,7 +111,7 @@ To connect an app or coding agent, exit chat first and follow [the local server 
 
 ### Can I use a 16 GB Apple Silicon Mac?
 
-Yes. Start with `lowen`. The automatic GSQ plan uses both installed and currently available memory to size the expert cache and context at startup.
+Yes. Start with `lowen`. All supported Macs use the same [startup minimum](USAGE.md#local-memory-planning) for Qwen4 GSQ. Allow 3.47 GB of available RAM with automatic settings, including a 500 MB reserve. Lowen can use additional memory for a larger expert cache and longer context.
 More space can reduce SSD reads. We have measured speed only on the 8 GB M2 Air.
 
 If other apps need memory, preview a smaller plan without loading the model:

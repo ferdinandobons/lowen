@@ -207,7 +207,7 @@ def cmd_doctor(a):
             if not m["problems"] and pf["engine"]:
                 out["settings"], pl, mi, out["reason"] = g.configure(hw, m, pf["engine"], options(a), a.disk_test)
                 if m.get("gsq") and "minimum_ram_gb" in (pl or {}):
-                    for field in ("minimum_ram_gb", "minimum_context", "minimum_cache_gb"):
+                    for field in ("minimum_ram_gb", "minimum_context", "minimum_cache_gb", "ram_reserve_gb"):
                         out[field] = pl[field]
                     if pl.get("shortfall"):
                         out["missing_ram_mb"] = g.missing_ram_mb(*pl["shortfall"])
@@ -242,7 +242,7 @@ def cmd_doctor(a):
         print(f"RAM       {r['avail_gb']:.2f} GB available of {r['total_gb']:.2f}")
     if "minimum_ram_gb" in out and "missing_ram_mb" not in out:
         print(f"minimum   {out['minimum_ram_gb']:.2f} GB estimated for {out['minimum_context']:,} tokens "
-              f"and a {out['minimum_cache_gb']:.2f} GB expert cache")
+              f"with a {out['minimum_cache_gb']:.2f} GB cache and {out['ram_reserve_gb']:.2f} GB of headroom")
     if "hardware" in out:
         from .hardware import startup_memory
         history = startup_memory(r)
