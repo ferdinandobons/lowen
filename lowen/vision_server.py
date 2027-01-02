@@ -1,4 +1,4 @@
-"""Attached images in the HTTP server (`lowen serve --eyes FILE`; without --eyes nothing of this file is loaded, and an
+"""Attached images in the HTTP server (`lowen serve --vision FILE`; without --vision nothing of this file is loaded, and an
 image is replaced by a note as before).
 
 The three APIs turn a request into plain messages in their own way (agentapi.py, http_server.parse_chat), made for text.
@@ -100,7 +100,7 @@ class Images:
         f.close()
         width = sess.eng.e.model.args.text.hidden_size
         if f.out_dim != width:
-            raise ValueError(f"these eyes are made for a model of width {f.out_dim}, this one has {width}")
+            raise ValueError(f"the vision file requires a model of width {f.out_dim}, this one has {width}")
         self.eyes = vision_memory.Eyes(self.mmproj, self.max_tokens, keep_tokens=self.max_images * self.max_tokens)
         sess.image_chunk = CHUNK
 
@@ -209,11 +209,11 @@ class Images:
         try:
             v = self.eyes.see(p.patches(), p.grid).embeddings
             if not mx.isfinite(v).all().item():
-                raise ValueError("the eyes gave NaN or infinite values: damaged file?")
+                raise ValueError("the vision encoder returned invalid values. Check the vision file.")
             return v
         except Exception as e:  # noqa: BLE001  (disk, memory, a file changed or removed)
             self.eyes.clear()
-            eprint(f"the eyes failed: {type(e).__name__}: {e}")
+            eprint(f"image encoding failed: {type(e).__name__}: {e}")
             raise HTTPError(503, "the image could not be read (see the server log); text requests still work") from None
 
 

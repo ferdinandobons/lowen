@@ -224,7 +224,9 @@ assistant `tool_calls` and `tool` results, `max_tokens` / `max_completion_tokens
 the answer ends with `length`), `temperature`, `top_p`, `top_k`, `seed`, `stop`, `stream`,
 `stream_options.include_usage`. Tool calls come back in `message.tool_calls` (streaming: `delta.tool_calls`) with
 `finish_reason: "tool_calls"`. `response_format` json_object / json_schema is asked of the model in the prompt, not
-enforced. Penalties are accepted and ignored. Images and documents become a note that the server reads text only. Refused: `n` > 1, `logprobs`, `logit_bias`.
+enforced. Penalties are accepted and ignored. By default the server replaces images and documents with a note.
+Use [`lowen serve --vision FILE`](IMAGES.md) to read JPEG and PNG attachments with Qwen4's mmproj GGUF.
+The server refuses `n` > 1, `logprobs` and `logit_bias`.
 
 **Anthropic fields.** `system`, `messages` with text, `tool_use`, `tool_result` and `thinking` blocks, `tools`
 (custom tools; server tools such as web search are left out), `tool_choice` (`auto`, `any`, `tool`, `none`),
@@ -362,7 +364,7 @@ stream_idle_timeout_ms = 3600000      # the first turn reads Codex's whole promp
 The server keeps no responses: Codex sends the whole conversation every turn (`store = false`, its default), and
 `previous_response_id` is answered with a 400. Codex's `apply_patch` (a freeform tool) and `local_shell` reach the model
 as ordinary function tools and come back as Codex's own call items. OpenAI's hosted tools (web search, file search,
-image generation) are left out; images are replaced by a note.
+image generation) are left out. Image attachments require [`--vision FILE`](IMAGES.md).
 
 **Cline, Continue, Aider, Zed and others**: choose the "OpenAI compatible" provider, base URL
 `http://127.0.0.1:8000/v1`, any key, model `local`, context as printed by the server.

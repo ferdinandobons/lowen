@@ -1502,6 +1502,16 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(cli.main(["serve", "-m", "x", "--port", "0", *flags]), 0)
             self.assertEqual(s.rates is not None, enabled)
 
+    def test_serve_vision_flag(self):
+        self.assertIsNone(args("serve", "-m", "x").vision)
+        path = "/some folder/mmproj.gguf"
+        self.assertEqual(args("serve", "-m", "x", "--vision", path).vision, path)
+        with contextlib.redirect_stderr(io.StringIO()):
+            for invalid in (["--vision"], ["--eyes", path]):
+                with self.subTest(invalid), self.assertRaises(SystemExit) as exc:
+                    args("serve", "-m", "x", *invalid)
+                self.assertEqual(exc.exception.code, 2)
+
     def test_serve_command(self):
         self.assertEqual(args("serve", "-m", "x").host, "127.0.0.1")
         s = session("hello")

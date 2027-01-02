@@ -628,7 +628,7 @@ class Trouble(Case):
 
 
 class SwitchOff(Case):
-    """Without --eyes: the bytes on the wire are those of the commits before. With it and no image: too."""
+    """Without --vision: the bytes on the wire are those of the commits before. With it and no image: too."""
 
     def record(self, lowen, *args):
         out = Path(_tmp.name) / f"wire-{time.monotonic_ns()}.json"
@@ -665,15 +665,15 @@ class SwitchOff(Case):
 
     def test_command(self):
         a = cli.build_parser().parse_args(["serve", "-m", "x"])
-        self.assertIsNone(a.eyes)
+        self.assertIsNone(a.vision)
         sess, seen = toy.session(DIR), {}
 
         def forever(srv, *a, **k):
             seen["images"] = srv.service.images
             raise KeyboardInterrupt
         from contextlib import nullcontext
-        for args, word in ((["--eyes", str(EYES), "--image-tokens", "512", "--max-images", "3"], "images: on"),
-                           (["--eyes", "/no/eyes.gguf"], "images: unavailable"), ([], "")):
+        for args, word in ((["--vision", str(EYES), "--image-tokens", "512", "--max-images", "3"], "images: on"),
+                           (["--vision", "/no/eyes.gguf"], "images: unavailable"), ([], "")):
             err = io.StringIO()
             with unittest.mock.patch.object(cli, "prepare", lambda a: toy.session(DIR, max_ctx=8192)), contextlib.redirect_stderr(err), \
                     unittest.mock.patch("lowen.chat_sessions.admission", lambda: nullcontext(True)), \

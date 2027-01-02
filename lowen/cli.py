@@ -749,9 +749,9 @@ def _serve(a):
                 ServerRates.attach(s)
             return s
         srv.service = Service(load)
-        if a.eyes:
+        if a.vision:
             from .vision_server import Images
-            srv.service.images = Images(a.eyes, srv.service.sess, a.max_images, a.image_tokens, a.image_min_tokens, a.image_room_gb)
+            srv.service.images = Images(a.vision, srv.service.sess, a.max_images, a.image_tokens, a.image_min_tokens, a.image_room_gb)
             eprint(srv.service.images.status())
         from lowen import jobs as J
         worker = J.ServerWorker(srv.service.run_job, log=None if a.quiet else eprint)
@@ -897,15 +897,15 @@ def build_parser():
     v.add_argument("--port", type=_pos(int, 0, 65535), default=8000, help="default %(default)s")
     v.add_argument("--api-key", dest="api_key", help="require this key from clients (or set LOWEN_API_KEY): for "
                    "serving another machine of yours, e.g. --host 0.0.0.0 --api-key <secret>")
-    v.add_argument("--eyes", metavar="FILE", help="read the images attached to requests, with this vision file (the model's "
-                   "mmproj GGUF). Default: off, an image is replaced by a note")
-    v.add_argument("--max-images", type=_pos(int, 1, 16), default=4, help="with --eyes: images in one conversation (default %(default)s)")
+    v.add_argument("--vision", metavar="FILE", help="read attached JPEG and PNG images using the model's mmproj GGUF file "
+                   "(off by default)")
+    v.add_argument("--max-images", type=_pos(int, 1, 16), default=4, help="images per conversation with --vision (default %(default)s)")
     v.add_argument("--image-tokens", type=_pos(int, 128, 16384), default=1024,
-                   help="with --eyes: a larger image is reduced to this many tokens of 32 x 32 pixels (default %(default)s)")
+                   help="maximum tokens per image with --vision (default %(default)s)")
     v.add_argument("--image-min-tokens", type=_pos(int, 64, 16384), default=384,
-                   help="with --eyes: a smaller image is enlarged to this many tokens (default %(default)s)")
+                   help="minimum tokens per image with --vision (default %(default)s)")
     v.add_argument("--image-room-gb", type=_pos(), default=0.3,
-                   help="with --eyes: expert cache lent while an image is read (default %(default)s)")
+                   help="GB of expert cache to lend to --vision while reading an image (default %(default)s)")
     v.set_defaults(fn=cmd_serve)
     return p
 

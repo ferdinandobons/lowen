@@ -1,7 +1,7 @@
 # Images (community addition, experimental)
 
 `lowen serve` can read the images attached to a request with Qwen4-35B-A3B's own vision tower. It is **off by default**:
-without `--eyes`, an image is replaced by a note, as in v0.5.1.
+without `--vision`, an image is replaced by a note, as in v0.5.1.
 
 This is a contribution based on Lowen v0.5.1. It was built and tested on one Mac (M4 Pro, 24 GB), with the help of Claude,
 an AI assistant. Take it, change it, or use parts of it: same MIT license as Lowen.
@@ -21,7 +21,7 @@ You need an Apple Silicon Mac and the Qwen4-35B-A3B GSQ model set up as in [MAC_
 3. Start the server with it:
 
    ```sh
-   lowen serve --model ~/models/Qwen4-35B-A3B-GSQ --thinking low --eyes ~/models/mmproj-Qwen4-35B-A3B-BF16.gguf
+   lowen serve --model ~/models/Qwen4-35B-A3B-GSQ --thinking low --vision ~/models/mmproj-Qwen4-35B-A3B-BF16.gguf
    ```
 
 4. Ask about a picture:

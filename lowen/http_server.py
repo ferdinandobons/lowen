@@ -253,7 +253,7 @@ class Service:
     """The session, plus: a lock (one generation at a time), and one worker thread that makes every engine call (the
     CPU kernel's OpenMP team belongs to the calling thread; HTTP threads come and go)."""
 
-    images = None  # lowen/vision_server.py (serve --eyes); None: an image is replaced by agentapi.OMITTED
+    images = None  # lowen/vision_server.py (serve --vision); None: an image is replaced by agentapi.OMITTED
 
     def __init__(self, load):
         self.worker = ThreadPoolExecutor(1, thread_name_prefix="engine")
@@ -291,7 +291,7 @@ class Service:
             while True:
                 try:
                     ev = self.worker.submit(next, gen, end).result()
-                except HTTPError:  # the eyes failed; the engine was not touched
+                except HTTPError:  # image encoding failed; the engine was not touched
                     raise
                 except Exception as e:  # noqa: BLE001
                     raise EngineError(f"{type(e).__name__}: {e}") from e
