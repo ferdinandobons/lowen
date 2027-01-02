@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bench import gguf_fetch as fetcher
 
@@ -51,6 +51,38 @@ class Download(unittest.TestCase):
             self.assertEqual(target.read_bytes()[4:], blob[4:])
             fetcher.main()
             self.assertEqual(len(calls), 1)
+
+    def test_discovery_and_header_survive_transient_failures(self):
+        blob = b"head"
+        info = io.BytesIO()
+        info.headers = {"Content-Length": "4"}
+        response = io.BytesIO(blob)
+        response.status = 206
+        response.headers = {"Content-Range": "bytes 0-3/4"}
+        tensor = SimpleNamespace(name="x", data_offset=0, n_bytes=4)
+        reader = SimpleNamespace(GGUFReader=lambda _: SimpleNamespace(tensors=[tensor]))
+        with (tempfile.TemporaryDirectory() as d, patch.dict(sys.modules, {"gguf": reader}),
+              patch.object(sys, "argv", ["fetch", "test", "x.gguf", d, "--tensors", "x"]),
+              patch.object(fetcher.time, "sleep") as pause, redirect_stdout(io.StringIO()),
+              patch.object(fetcher.urllib.request, "urlopen",
+                           side_effect=[TimeoutError(), info, ConnectionResetError(), response]) as request):
+            fetcher.main()
+            self.assertEqual(pause.call_count, 2)
+            self.assertEqual(request.call_count, 4)
+            self.assertEqual(Path(d, "x.gguf").read_bytes(), blob)
+            self.assertEqual(Path(d, "x.gguf.ranges.json").read_text(), "[[0, 4]]")
+
+    def test_no_retry_for_missing_file(self):
+        missing = fetcher.urllib.error.HTTPError("url", 404, "missing", {}, None)
+        with (patch.object(fetcher.time, "sleep") as pause, self.assertRaisesRegex(SystemExit, "HTTP 404")):
+            fetcher.retry_transfer("remote size", Mock(side_effect=missing))
+        pause.assert_not_called()
+
+    def test_disk_full_does_not_retry(self):
+        full = OSError(fetcher.errno.ENOSPC, "disk full")
+        with patch.object(fetcher.time, "sleep") as pause, self.assertRaises(OSError):
+            fetcher.retry_transfer("range", Mock(side_effect=full))
+        pause.assert_not_called()
 
     def test_reserve_before_first_range(self):
         with tempfile.TemporaryDirectory() as d:

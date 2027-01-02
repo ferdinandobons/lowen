@@ -47,7 +47,7 @@ The GGUF files are fetched **in part**, by HTTP ranges, with `bench/gguf_fetch.p
 - Only the tensors the engine uses are downloaded.
 - The local file keeps the original size and offsets (a sparse file).
 - Regions never downloaded read as zeros and are never used.
-- Resumable: finished ranges are listed in `<file>.ranges.json`.
+- Lowen retries a temporary connection failure up to four times, including the initial size and header requests. Finished ranges are listed in `<file>.ranges.json` for later resumption.
 
 The first two commands fetch from the main GGUF; the third from the n-gram GGUF.
 1. The routed experts of layers 0-39.

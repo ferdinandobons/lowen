@@ -7,6 +7,8 @@ Resumable: finished ranges are listed in <file>.ranges.json. The file has the or
 gguf.GGUFReader and the engine read it as the real file; unfetched regions read as zeros (never used).
 """
 import argparse
+import errno
+import http.client
 import json
 import os
 import re
@@ -14,6 +16,7 @@ import shutil
 import sys
 import time
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -39,6 +42,22 @@ def fetch(url, start, end, f):
             pos += len(b)
     if pos != end:
         raise RuntimeError(f"short read {start}-{end}: got to {pos}")
+
+
+def retry_transfer(label, transfer):
+    """Retry transient failures at discovery, header and payload stages alike."""
+    for attempt in range(5):
+        try:
+            return transfer()
+        except (OSError, http.client.HTTPException, RuntimeError) as exc:
+            if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EACCES, errno.EROFS, errno.EDQUOT):
+                raise
+            if isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code not in (408, 429):
+                raise SystemExit(f"{label}: HTTP {exc.code}. Check the repository and filename.") from exc
+            if attempt == 4:
+                raise SystemExit(f"Failed {label}: {exc}") from exc
+            print(f"  retry {label}: {exc}", flush=True)
+            time.sleep(5 * (attempt + 1))
 
 
 def save_ranges(path, done):
@@ -69,10 +88,17 @@ def main():
     path = dest / a.fname
     path.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "lowen"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        size = int(response.headers["Content-Length"])
-    if size <= 0 or a.header_mb < 1:
-        sys.exit("invalid file or header size")
+
+    def remote_size():
+        with urllib.request.urlopen(req, timeout=60) as response:
+            length = response.headers.get("Content-Length", "")
+            if not length.isdecimal() or int(length) <= 0:
+                raise RuntimeError("missing or invalid Content-Length")
+            return int(length)
+
+    if a.header_mb < 1:
+        sys.exit("invalid header size")
+    size = retry_transfer("remote size", remote_size)
     state_p = Path(str(path) + ".ranges.json")
     if path.exists() and not state_p.exists():
         sys.exit(f"{path} already exists without a download manifest. Choose an empty destination.")
@@ -90,10 +116,16 @@ def main():
     try:
         if os.fstat(f).st_size != size:
             os.ftruncate(f, size)
+
+        def transfer(start, end):
+            def attempt():
+                ensure_space(end - start)
+                fetch(url, start, end, f)
+            retry_transfer(f"range {start}-{end}", attempt)
+
         head = (0, min(size, a.header_mb << 20))
         if head not in done:
-            ensure_space(head[1])
-            fetch(url, *head, f)
+            transfer(*head)
             done.add(head)
             save_ranges(state_p, done)
         import gguf
@@ -110,16 +142,7 @@ def main():
         print(f"{len(want)} tensors, {total / 1e9:.2f} GB; {len(todo)} of {len(ranges)} ranges to fetch", flush=True)
         t0, got = time.time(), 0
         for s, e in todo:
-            for attempt in range(5):
-                ensure_space(e - s)
-                try:
-                    fetch(url, s, e, f)
-                    break
-                except Exception as ex:  # noqa: BLE001  network hiccup: retry the range
-                    print(f"  retry {s}: {ex}", flush=True)
-                    time.sleep(5 * (attempt + 1))
-            else:
-                sys.exit(f"failed range {s}-{e}")
+            transfer(s, e)
             done.add((s, e))
             got += e - s
             save_ranges(state_p, done)

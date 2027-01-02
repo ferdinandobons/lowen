@@ -100,6 +100,12 @@ class GuidedSetup(unittest.TestCase):
         sm.setup()
         self.assertTrue((self.model / "gsq.json").is_file())
 
+    def test_cancelled_metadata_command_is_not_restarted(self):
+        self.run.side_effect = [None, subprocess.CalledProcessError(130, ["hf"])]
+        with self.assertRaises(subprocess.CalledProcessError):
+            sm.setup()
+        self.assertEqual(self.run.call_count, 2)
+
     def test_retry_rechecks_free_space(self):
         def fail(cmd, check):
             if cmd[1] == "download":

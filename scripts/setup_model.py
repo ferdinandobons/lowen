@@ -64,7 +64,7 @@ def fetch_metadata(base, staged):
             subprocess.run([str(CLI.with_name("hf")), "download", METADATA, *names, *flags,
                             "--local-dir", str(staged)], check=True)
         except subprocess.CalledProcessError as exc:
-            if exc.returncode < 0:
+            if exc.returncode < 0 or exc.returncode in (130, 143):
                 raise
             if attempt:
                 raise OSError(f"Could not download {', '.join(names)} from {METADATA}. "
